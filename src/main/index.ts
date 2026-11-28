@@ -1,11 +1,31 @@
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
+import icon from '../../resources/icon.png?asset'
 import type { AppSettings } from '@shared/ipc'
 import { registerIpc, type Backend } from './ipc'
 import { dataPaths, type DataPaths } from './paths'
 import { defaultSettings, loadSettings } from './settings'
 
 let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
+let backend: Backend | null = null
+let settings: AppSettings
+// set once quitting is decided, so the window's close handler lets it through
+let quitting = false
+// Shut down VMs and quit is waiting for the guests. Closing or quitting again does nothing meanwhile
+let shuttingDown = false
+
+// a second copy would start the same VMs again and fight over their disks, so it only
+// brings this window to the front
+const firstInstance = app.requestSingleInstanceLock()
+if (!firstInstance) app.exit(0)
+
+function showWindow(): void {
+  if (!mainWindow) return createWindow()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -14,6 +34,7 @@ function createWindow(): void {
     minWidth: 900,
     minHeight: 560,
     show: false,
+    icon,
     backgroundColor: '#1b1b1c',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#1b1b1c', symbolColor: '#ececee', height: 32 },
@@ -49,6 +70,14 @@ function createWindow(): void {
   } else {
     win.once('ready-to-show', () => win.show())
   }
+  // closing the window used to kill every running VM with it
+  win.on('close', (e) => {
+    if (quitting || !backend || backend.runner.runningNames().length === 0) return
+    e.preventDefault()
+    // already waiting for the guests: just put the window away again
+    if (shuttingDown) win.hide()
+    else void askAndQuit(true)
+  })
 
   // open external links in the real browser, never inside the app
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -63,10 +92,134 @@ function createWindow(): void {
   }
 }
 
-let backend: Backend | null = null
-let settings: AppSettings
+function ensureTray(): void {
+  if (tray) return
+  tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }))
+  tray.setToolTip('Virtual Machine Manager')
+  tray.on('click', showWindow)
+  updateTrayMenu()
+}
+
+function updateTrayMenu(): void {
+  if (!tray || !backend) return
+  const runner = backend.runner
+  const names = runner.runningNames()
+  const vmItems: MenuItemConstructorOptions[] = names.map((n) => {
+    const status = runner.state(n).status
+    return {
+      label: `${n} (${status})`,
+      submenu: [
+        { label: 'Shut down', enabled: status === 'running', click: () => void runner.shutdown(n).catch(() => undefined) },
+        { label: 'Force off', click: () => runner.kill(n) }
+      ]
+    }
+  })
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      ...(shuttingDown ? [{ label: 'Shutting down, quits when the VMs are off', enabled: false }, { type: 'separator' as const }] : []),
+      { label: 'Open Virtual Machine Manager', click: showWindow },
+      { type: 'separator' },
+      ...(vmItems.length ? vmItems : [{ label: 'No VMs running', enabled: false }]),
+      { type: 'separator' },
+      { label: 'Quit', click: () => void requestQuit() }
+    ])
+  )
+  tray.setToolTip(names.length ? `Virtual Machine Manager, ${names.length} running` : 'Virtual Machine Manager')
+}
+
+function hideToTray(): void {
+  ensureTray()
+  mainWindow?.hide()
+}
+
+/** Quit from the tray: same question as closing the window, minus the tray option */
+async function requestQuit(): Promise<void> {
+  if (shuttingDown) return
+  if (!backend || backend.runner.runningNames().length === 0) {
+    quitting = true
+    app.quit()
+    return
+  }
+  showWindow()
+  await askAndQuit(false)
+}
+
+const KEEP = 'Keep them running in the tray'
+const SHUT = 'Shut down VMs and quit'
+
+async function askAndQuit(fromClose: boolean): Promise<void> {
+  if (shuttingDown) return
+  const names = backend!.runner.runningNames()
+  const buttons = fromClose ? [KEEP, SHUT, 'Cancel'] : [SHUT, 'Cancel']
+  const opts = {
+    type: 'question' as const,
+    title: 'VMs are still running',
+    message: `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} still running.`,
+    detail: fromClose
+      ? 'In the tray they keep running and you can open the app again from the tray icon. Shutting down asks each guest to shut down cleanly first.'
+      : 'Shutting down asks each guest to shut down cleanly first.',
+    buttons,
+    cancelId: buttons.length - 1,
+    defaultId: 0,
+    noLink: true
+  }
+  const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
+  const choice = buttons[r.response]
+  if (choice === KEEP) return hideToTray()
+  if (choice === SHUT) return shutDownAllAndQuit()
+}
+
+async function shutDownAllAndQuit(): Promise<void> {
+  const runner = backend!.runner
+  const names = runner.runningNames()
+  shuttingDown = true
+  // the window goes away right away so the click visibly did something. The tray says what's going on
+  hideToTray()
+  updateTrayMenu()
+  tray?.displayBalloon({
+    title: 'Shutting down',
+    content: `Waiting for ${names.length === 1 ? names[0] : `${names.length} VMs`} to shut down, then the app quits.`,
+    noSound: true
+  })
+  // a paused guest can't react to the power button, so let it run first
+  await Promise.all(
+    names.map(async (n) => {
+      try {
+        if (runner.state(n).status === 'paused') await runner.resume(n)
+        await runner.shutdown(n)
+      } catch {
+        // no QMP connection: it ends up in the force off question below
+      }
+    })
+  )
+  const done = await Promise.all(names.map((n) => runner.waitForExit(n, 60_000)))
+  const stuck = names.filter((_n, i) => !done[i])
+  if (stuck.length) {
+    const opts = {
+      type: 'warning' as const,
+      title: 'Still running',
+      message: `${stuck.join(', ')} did not shut down within a minute.`,
+      detail: 'Force off loses anything unsaved inside the guest.',
+      buttons: ['Force off and quit', 'Cancel'],
+      cancelId: 1,
+      noLink: true
+    }
+    showWindow()
+    const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
+    if (r.response !== 0) {
+      shuttingDown = false
+      updateTrayMenu()
+      return
+    }
+  }
+  quitting = true
+  app.quit()
+}
+
+app.on('second-instance', showWindow)
 
 app.whenReady().then(() => {
+  if (!firstInstance) return
   const settingsDir = app.getPath('userData')
   settings = loadSettings(settingsDir)
   let paths: DataPaths
@@ -87,11 +240,14 @@ app.whenReady().then(() => {
     getSettings: () => settings,
     setSettings: (s) => (settings = s),
     relaunch: () => {
+      quitting = true
       app.relaunch()
       app.quit() // before-quit still stops the folder watcher and the usage sampler
     }
   })
+  backend.runner.on('state', updateTrayMenu)
   app.on('before-quit', () => {
+    quitting = true
     backend?.dispose()
     backend?.runner.killAll()
   })
@@ -107,5 +263,7 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
+  // the window only closes for real when no VM is running (otherwise the close handler asks
+  // first), so there's nothing left for a tray icon to hold on to
   if (process.platform !== 'darwin') app.quit()
 })

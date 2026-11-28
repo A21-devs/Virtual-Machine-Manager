@@ -104,6 +104,11 @@ export class VmRunner extends EventEmitter {
     return m
   }
 
+  /** every VM with a QEMU process, starting and paused ones included */
+  runningNames(): string[] {
+    return [...this.running.keys()]
+  }
+
   isRunning(name: string): boolean {
     return this.running.has(name)
   }
