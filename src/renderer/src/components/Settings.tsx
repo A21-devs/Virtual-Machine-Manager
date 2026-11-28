@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
-import type { AppSettings } from '@shared/ipc'
+import type { AppSettings, CloseBehavior } from '@shared/ipc'
 import Modal from './Modal'
 import { errText } from '../util'
 
@@ -11,6 +11,12 @@ interface Props {
   /** something was saved, the host info (QEMU version, paths) should be read again */
   onSaved: () => void
 }
+
+const CLOSE: { value: CloseBehavior; label: string; hint: string }[] = [
+  { value: 'ask', label: 'Ask every time', hint: 'Keep them running in the tray, or shut them down' },
+  { value: 'tray', label: 'Keep them running in the tray', hint: 'Quit from the tray icon' },
+  { value: 'quit', label: 'Shut them down and quit', hint: 'Each guest gets the power button first, like Shut down' }
+]
 
 // C:\something or \\server\share. The main process resolves the path, this is only for the hint
 const absolute = (p: string) => /^[a-zA-Z]:[\\/]/.test(p.trim()) || /^\\\\[^\\]+\\[^\\]+/.test(p.trim())
@@ -61,7 +67,7 @@ export default function Settings({ inUse, onClose, onSaved }: Props) {
   }
 
   const set = (patch: Partial<AppSettings>) => setS({ ...s, ...patch })
-  const changed = s.dataRoot.trim() !== orig.dataRoot || qemuPath !== orig.qemuPath
+  const changed = s.dataRoot.trim() !== orig.dataRoot || qemuPath !== orig.qemuPath || s.closeBehavior !== orig.closeBehavior
   const rootOk = absolute(s.dataRoot)
   const qemuOk = !qemuPath || qemuCheck !== null
   const checking = Boolean(qemuPath) && qemuCheck === undefined
@@ -160,6 +166,19 @@ export default function Settings({ inUse, onClose, onSaved }: Props) {
             <span className="prop-error">This doesn't run. Pick qemu-system-x86_64.exe.</span>
           )}
         </div>
+
+        <fieldset className="field">
+          <legend>When I close the window with VMs running</legend>
+          {CLOSE.map((c) => (
+            <label key={c.value} className="radio">
+              <input type="radio" name="close" checked={s.closeBehavior === c.value} disabled={restart} onChange={() => set({ closeBehavior: c.value })} />
+              <span>
+                {c.label}
+                <span className="prop-hint"> · {c.hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
       </div>
     </Modal>
   )

@@ -1,10 +1,10 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
-import type { AppSettings } from '@shared/ipc'
+import type { AppSettings, CloseBehavior } from '@shared/ipc'
 import { registerIpc, type Backend } from './ipc'
 import { dataPaths, type DataPaths } from './paths'
-import { defaultSettings, loadSettings } from './settings'
+import { defaultSettings, loadSettings, saveSettings } from './settings'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -76,6 +76,8 @@ function createWindow(): void {
     e.preventDefault()
     // already waiting for the guests: just put the window away again
     if (shuttingDown) win.hide()
+    else if (settings.closeBehavior === 'tray') hideToTray()
+    else if (settings.closeBehavior === 'quit') void shutDownAllAndQuit()
     else void askAndQuit(true)
   })
 
@@ -127,9 +129,21 @@ function updateTrayMenu(): void {
   tray.setToolTip(names.length ? `Virtual Machine Manager, ${names.length} running` : 'Virtual Machine Manager')
 }
 
-function hideToTray(): void {
+// the first time the window goes to the tray in a run, say where it went. On Windows 11 a new
+// tray icon sits in the overflow by default, so otherwise the app just seems to vanish
+let toldAboutTray = false
+
+function hideToTray(announce = true): void {
   ensureTray()
   mainWindow?.hide()
+  if (announce && !toldAboutTray) {
+    toldAboutTray = true
+    tray?.displayBalloon({
+      title: 'Still running in the tray',
+      content: 'Your VMs keep running. Click the tray icon to open the app again, or right-click it to quit.',
+      noSound: true
+    })
+  }
 }
 
 /** Quit from the tray: same question as closing the window, minus the tray option */
@@ -161,12 +175,27 @@ async function askAndQuit(fromClose: boolean): Promise<void> {
     buttons,
     cancelId: buttons.length - 1,
     defaultId: 0,
+    // only when closing: from the tray's Quit there's just one real choice to remember
+    checkboxLabel: fromClose ? "Don't ask again (change this in Settings)" : undefined,
     noLink: true
   }
   const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
   const choice = buttons[r.response]
+  if (r.checkboxChecked && (choice === KEEP || choice === SHUT)) rememberClose(choice === KEEP ? 'tray' : 'quit')
   if (choice === KEEP) return hideToTray()
   if (choice === SHUT) return shutDownAllAndQuit()
+}
+
+function rememberClose(closeBehavior: CloseBehavior): void {
+  settings = { ...settings, closeBehavior }
+  // with VMM_DATA_ROOT set, settings.dataRoot is the temp folder. The file keeps its own
+  const dir = app.getPath('userData')
+  const dataRoot = process.env.VMM_DATA_ROOT ? loadSettings(dir, {}).dataRoot : settings.dataRoot
+  try {
+    saveSettings(dir, { ...settings, dataRoot })
+  } catch {
+    // not saved: it asks again next time, which is fine
+  }
 }
 
 async function shutDownAllAndQuit(): Promise<void> {
@@ -174,7 +203,7 @@ async function shutDownAllAndQuit(): Promise<void> {
   const names = runner.runningNames()
   shuttingDown = true
   // the window goes away right away so the click visibly did something. The tray says what's going on
-  hideToTray()
+  hideToTray(false) // it shows its own balloon below
   updateTrayMenu()
   tray?.displayBalloon({
     title: 'Shutting down',
