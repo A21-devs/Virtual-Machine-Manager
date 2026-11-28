@@ -29,6 +29,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run dist
+      - name: Smoke test the packaged app
+        run: node scripts/smoke.mjs "release/win-unpacked/Virtual Machine Manager.exe"
       - uses: softprops/action-gh-release@v2
         with:
           files: |
