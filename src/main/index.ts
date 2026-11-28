@@ -129,9 +129,21 @@ function updateTrayMenu(): void {
   tray.setToolTip(names.length ? `Virtual Machine Manager, ${names.length} running` : 'Virtual Machine Manager')
 }
 
-function hideToTray(): void {
+// the first time the window goes to the tray in a run, say where it went. On Windows 11 a new
+// tray icon sits in the overflow by default, so otherwise the app just seems to vanish
+let toldAboutTray = false
+
+function hideToTray(announce = true): void {
   ensureTray()
   mainWindow?.hide()
+  if (announce && !toldAboutTray) {
+    toldAboutTray = true
+    tray?.displayBalloon({
+      title: 'Still running in the tray',
+      content: 'Your VMs keep running. Click the tray icon to open the app again, or right-click it to quit.',
+      noSound: true
+    })
+  }
 }
 
 /** Quit from the tray: same question as closing the window, minus the tray option */
@@ -191,7 +203,7 @@ async function shutDownAllAndQuit(): Promise<void> {
   const names = runner.runningNames()
   shuttingDown = true
   // the window goes away right away so the click visibly did something. The tray says what's going on
-  hideToTray()
+  hideToTray(false) // it shows its own balloon below
   updateTrayMenu()
   tray?.displayBalloon({
     title: 'Shutting down',
