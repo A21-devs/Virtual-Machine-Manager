@@ -23,9 +23,20 @@ const timer = setTimeout(() => {
   child.kill()
 }, 60_000)
 
-child.on('exit', (code) => {
+const cleanUp = () => {
   clearTimeout(timer)
   rmSync(root, { recursive: true, force: true })
+}
+
+// a wrong exe path: spawn reports it here and 'exit' never comes
+child.on('error', (e) => {
+  cleanUp()
+  console.error(`Couldn't start ${cmd}: ${e.message}`)
+  process.exit(1)
+})
+
+child.on('exit', (code) => {
+  cleanUp()
   const line = out.split(/\r?\n/).find((l) => l.startsWith('SMOKE '))
   console.log(line ?? out.trim())
   process.exit(code === 0 && line?.startsWith('SMOKE OK') ? 0 : 1)
