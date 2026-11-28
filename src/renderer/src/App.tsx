@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { VmConfig } from '@shared/config'
 import type { HostInfo, PowerAction, VmRuntimeState, VmStatus, VmUsage } from '@shared/ipc'
 import Sidebar from './components/Sidebar'
@@ -217,18 +218,17 @@ export default function App() {
         filterRef.current?.focus()
         filterRef.current?.select()
       } else if ((key === 'ArrowDown' || key === 'ArrowUp') && !e.ctrlKey && !e.altKey) {
-        // only from the library or with nothing focused. Elsewhere the arrows belong to tabs, sliders and lists
+        // only from the library. Elsewhere the arrows scroll the tab or belong to sliders and lists
         const t = e.target as HTMLElement | null
-        const inLibrary = t === document.body || Boolean(t?.closest('.sidebar'))
-        if (!inLibrary || (isTyping(t) && t !== filterRef.current)) return
+        if (!t?.closest('.sidebar') || (isTyping(t) && t !== filterRef.current)) return
         const list = filterVms(k.vms, k.query)
         if (!list.length) return
         e.preventDefault()
         const i = list.findIndex((v) => v.name === k.current?.name)
         const next = i < 0 ? 0 : key === 'ArrowDown' ? Math.min(list.length - 1, i + 1) : Math.max(0, i - 1)
-        setSelected(list[next].name)
-        // keep focus on the row, so the next arrow and Delete work from there
-        requestAnimationFrame(() => document.querySelector<HTMLElement>('.sidebar .row.active')?.focus())
+        // rendered right away, so the row to focus is the new one. Focus stays on it for the next arrow and Delete
+        flushSync(() => setSelected(list[next].name))
+        document.querySelector<HTMLElement>('.sidebar .row.active')?.focus()
       } else if (key === 'Delete' && !e.ctrlKey && !isTyping(e.target) && k.current && k.status === 'off' && !k.busy) {
         e.preventDefault()
         k.onDelete(k.current.name)
