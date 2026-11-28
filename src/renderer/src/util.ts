@@ -2,6 +2,16 @@
 export const errText = (e: unknown) =>
   String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
+/** the VMs the library shows for a filter text, in the same order */
+export const filterVms = <T extends { name: string }>(vms: T[], query: string): T[] => {
+  const q = query.trim().toLowerCase()
+  return q ? vms.filter((v) => v.name.toLowerCase().includes(q)) : vms
+}
+
+/** true when keys go into a form control, so single-key shortcuts must leave them alone */
+export const isTyping = (t: EventTarget | null): boolean =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
+
 export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p
 
 export const gb = (mb: number) => {
