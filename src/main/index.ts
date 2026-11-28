@@ -12,6 +12,8 @@ let backend: Backend | null = null
 let settings: AppSettings
 // set once quitting is decided, so the window's close handler lets it through
 let quitting = false
+// Shut down VMs and quit is waiting for the guests. Closing or quitting again does nothing meanwhile
+let shuttingDown = false
 
 // a second copy would start the same VMs again and fight over their disks, so it only
 // brings this window to the front
@@ -72,7 +74,9 @@ function createWindow(): void {
   win.on('close', (e) => {
     if (quitting || !backend || backend.runner.runningNames().length === 0) return
     e.preventDefault()
-    void askAndQuit(true)
+    // already waiting for the guests: just put the window away again
+    if (shuttingDown) win.hide()
+    else void askAndQuit(true)
   })
 
   // open external links in the real browser, never inside the app
@@ -112,6 +116,7 @@ function updateTrayMenu(): void {
   })
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      ...(shuttingDown ? [{ label: 'Shutting down, quits when the VMs are off', enabled: false }, { type: 'separator' as const }] : []),
       { label: 'Open Virtual Machine Manager', click: showWindow },
       { type: 'separator' },
       ...(vmItems.length ? vmItems : [{ label: 'No VMs running', enabled: false }]),
@@ -129,6 +134,7 @@ function hideToTray(): void {
 
 /** Quit from the tray: same question as closing the window, minus the tray option */
 async function requestQuit(): Promise<void> {
+  if (shuttingDown) return
   if (!backend || backend.runner.runningNames().length === 0) {
     quitting = true
     app.quit()
@@ -142,6 +148,7 @@ const KEEP = 'Keep them running in the tray'
 const SHUT = 'Shut down VMs and quit'
 
 async function askAndQuit(fromClose: boolean): Promise<void> {
+  if (shuttingDown) return
   const names = backend!.runner.runningNames()
   const buttons = fromClose ? [KEEP, SHUT, 'Cancel'] : [SHUT, 'Cancel']
   const opts = {
@@ -165,6 +172,15 @@ async function askAndQuit(fromClose: boolean): Promise<void> {
 async function shutDownAllAndQuit(): Promise<void> {
   const runner = backend!.runner
   const names = runner.runningNames()
+  shuttingDown = true
+  // the window goes away right away so the click visibly did something. The tray says what's going on
+  hideToTray()
+  updateTrayMenu()
+  tray?.displayBalloon({
+    title: 'Shutting down',
+    content: `Waiting for ${names.length === 1 ? names[0] : `${names.length} VMs`} to shut down, then the app quits.`,
+    noSound: true
+  })
   // a paused guest can't react to the power button, so let it run first
   await Promise.all(
     names.map(async (n) => {
@@ -188,8 +204,13 @@ async function shutDownAllAndQuit(): Promise<void> {
       cancelId: 1,
       noLink: true
     }
+    showWindow()
     const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
-    if (r.response !== 0) return
+    if (r.response !== 0) {
+      shuttingDown = false
+      updateTrayMenu()
+      return
+    }
   }
   quitting = true
   app.quit()
