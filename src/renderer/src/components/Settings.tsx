@@ -5,6 +5,8 @@ import Modal from './Modal'
 import { errText } from '../util'
 
 interface Props {
+  /** the data folder the app is using right now, from host(). Differs from the saved one until a restart */
+  inUse?: string
   onClose: () => void
   /** something was saved, the host info (QEMU version, paths) should be read again */
   onSaved: () => void
@@ -13,7 +15,7 @@ interface Props {
 // C:\something or \\server\share. The main process resolves the path, this is only for the hint
 const absolute = (p: string) => /^[a-zA-Z]:[\\/]/.test(p.trim()) || /^\\\\[^\\]+\\[^\\]+/.test(p.trim())
 
-export default function Settings({ onClose, onSaved }: Props) {
+export default function Settings({ inUse, onClose, onSaved }: Props) {
   const [s, setS] = useState<AppSettings | null>(null)
   const [orig, setOrig] = useState<AppSettings | null>(null)
   // undefined: not checked yet (or no path set), null: doesn't run, string: the QEMU version
@@ -63,6 +65,9 @@ export default function Settings({ onClose, onSaved }: Props) {
   const rootOk = absolute(s.dataRoot)
   const qemuOk = !qemuPath || qemuCheck !== null
   const checking = Boolean(qemuPath) && qemuCheck === undefined
+  // saved earlier with Later, or the saved folder couldn't be used at startup
+  const sameFolder = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase()
+  const notInUse = !restart && Boolean(inUse) && sameFolder(s.dataRoot.trim(), orig.dataRoot) && !sameFolder(orig.dataRoot, inUse!)
 
   async function save() {
     setError(null)
@@ -123,10 +128,17 @@ export default function Settings({ onClose, onSaved }: Props) {
               <FolderOpen size={13} /> Browse
             </button>
           </div>
-          {rootOk ? (
-            <span className="prop-hint">VM configs, disks, ISOs and logs live here. Files already in the old folder are not moved.</span>
-          ) : (
+          {!rootOk ? (
             <span className="prop-error">Use a full path, like D:\VMs.</span>
+          ) : notInUse ? (
+            <span className="prop-hint">
+              Not in use yet, the app is still using <span className="mono">{inUse}</span> until it restarts.{' '}
+              <button className="link-btn" onClick={relaunch}>
+                Restart now
+              </button>
+            </span>
+          ) : (
+            <span className="prop-hint">VM configs, disks, ISOs and logs live here. Files already in the old folder are not moved.</span>
           )}
         </div>
 

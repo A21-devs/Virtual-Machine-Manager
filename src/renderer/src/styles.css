@@ -373,5 +373,7 @@ fieldset:disabled input, fieldset:disabled select { color: var(--text-3); }
 .input-row { display: flex; gap: 6px; }
 .input-row input { flex: 1; }
 .ok-text { color: var(--run); }
+.link-btn { background: none; border: none; padding: 0; color: var(--accent); font-size: inherit; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
 .radio { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
 .radio input { margin-top: 3px; accent-color: var(--accent); }

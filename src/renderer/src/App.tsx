@@ -288,7 +288,7 @@ export default function App() {
       <Toasts items={toasts.items} dismiss={toasts.dismiss} />
       {wizard && <Wizard key={wizard.key} host={host} taken={vms.map((v) => v.name)} initialIso={wizard.iso} onCreate={onCreate} onClose={() => setWizard(null)} />}
       {cloning && current && <CloneDialog source={current.name} taken={vms.map((v) => v.name)} onClone={cloneTo} onClose={() => setCloning(false)} />}
-      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} onSaved={() => window.vmm.host().then(setHost)} />}
+      {settingsOpen && <Settings inUse={host?.dataRoot} onClose={() => setSettingsOpen(false)} onSaved={() => window.vmm.host().then(setHost)} />}
       {setupFor && <GuestSetup vm={setupFor.vm} reason={setupFor.reason} onClose={() => setSetupFor(null)} />}
       {dragging && (
         <div className="drop-overlay" aria-hidden>
