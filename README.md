@@ -43,6 +43,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 - Hardware can't be changed while a VM is running, and unsaved edits block Power on so nothing runs with half-applied settings
 - **ISOs:** new files in the ISOs folder show up right away, and you can drop an `.iso` anywhere on the window to open the wizard with it (copied into the ISOs folder, or used where it is)
 - Log tab with each VM's QEMU output, for when a guest won't boot
+- **Keyboard shortcuts:** Ctrl+N new VM, Ctrl+Enter power on or resume, Ctrl+S save hardware changes, Ctrl+F filter the library, Up/Down to move through it, Delete to remove a VM (with a confirm)
 - **Settings:** move the data folder (VMs, disks, ISOs, logs) to another drive, or point the app at a QEMU install somewhere else. A QEMU path is checked before it's saved ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Settings))
 - Reads VM configs made by the old PowerShell version, so nothing has to be recreated
 
