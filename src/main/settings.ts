@@ -8,7 +8,8 @@ const FILE = 'settings.json'
 
 export const defaultSettings = (): AppSettings => ({
   dataRoot: join(homedir(), 'VMs'),
-  qemuPath: ''
+  qemuPath: '',
+  closeBehavior: 'ask'
 })
 
 /** Anything missing or wrong falls back to the default. Paths must be absolute. */
@@ -19,7 +20,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const path = (v: unknown) => (typeof v === 'string' && isAbsolute(v.trim()) ? resolve(v.trim()) : '')
   return {
     dataRoot: path(r.dataRoot) || d.dataRoot,
-    qemuPath: path(r.qemuPath)
+    qemuPath: path(r.qemuPath),
+    closeBehavior: r.closeBehavior === 'tray' || r.closeBehavior === 'quit' ? r.closeBehavior : 'ask'
   }
 }
 

@@ -11,30 +11,38 @@ const defaultRoot = join(homedir(), 'VMs')
 
 describe('settings', () => {
   it('falls back to the defaults for missing, wrong or relative values', () => {
-    expect(normalizeSettings(null)).toEqual({ dataRoot: defaultRoot, qemuPath: '' })
-    expect(normalizeSettings({ dataRoot: '  ', qemuPath: 5 })).toEqual({ dataRoot: defaultRoot, qemuPath: '' })
+    expect(normalizeSettings(null)).toEqual({ dataRoot: defaultRoot, qemuPath: '', closeBehavior: 'ask' })
+    expect(normalizeSettings({ dataRoot: '  ', qemuPath: 5 })).toEqual({ dataRoot: defaultRoot, qemuPath: '', closeBehavior: 'ask' })
     // a relative path would depend on whatever folder the app happened to start in
-    expect(normalizeSettings({ dataRoot: 'VMs', qemuPath: 'qemu\qemu-system-x86_64.exe' })).toEqual({ dataRoot: defaultRoot, qemuPath: '' })
+    expect(normalizeSettings({ dataRoot: 'VMs', qemuPath: 'qemu\qemu-system-x86_64.exe' })).toEqual({ dataRoot: defaultRoot, qemuPath: '', closeBehavior: 'ask' })
+  })
+
+  it('only knows three close behaviors, anything else asks', () => {
+    expect(normalizeSettings({ closeBehavior: 'tray' }).closeBehavior).toBe('tray')
+    expect(normalizeSettings({ closeBehavior: 'quit' }).closeBehavior).toBe('quit')
+    expect(normalizeSettings({ closeBehavior: 'explode' }).closeBehavior).toBe('ask')
+    expect(normalizeSettings({ closeBehavior: true }).closeBehavior).toBe('ask')
   })
 
   it('keeps good values, trimmed', () => {
     const root = join(dir, 'D VMs')
     expect(normalizeSettings({ dataRoot: ` ${root} `, qemuPath: join(dir, 'qemu-system-x86_64.exe'), extra: 1 })).toEqual({
       dataRoot: root,
-      qemuPath: join(dir, 'qemu-system-x86_64.exe')
+      qemuPath: join(dir, 'qemu-system-x86_64.exe'),
+      closeBehavior: 'ask'
     })
   })
 
   it('saves and loads, and survives a broken file', () => {
-    const s = { dataRoot: join(dir, 'elsewhere'), qemuPath: '' }
+    const s = { dataRoot: join(dir, 'elsewhere'), qemuPath: '', closeBehavior: 'tray' as const }
     saveSettings(dir, s)
     expect(loadSettings(dir, {})).toEqual(s)
     writeFileSync(join(dir, 'settings.json'), '{ not json')
-    expect(loadSettings(dir, {})).toEqual({ dataRoot: defaultRoot, qemuPath: '' })
+    expect(loadSettings(dir, {})).toEqual({ dataRoot: defaultRoot, qemuPath: '', closeBehavior: 'ask' })
   })
 
   it('lets VMM_DATA_ROOT win over the file without changing the file', () => {
-    saveSettings(dir, { dataRoot: join(dir, 'real'), qemuPath: '' })
+    saveSettings(dir, { dataRoot: join(dir, 'real'), qemuPath: '', closeBehavior: 'ask' })
     expect(loadSettings(dir, { VMM_DATA_ROOT: join(dir, 'temp') }).dataRoot).toBe(join(dir, 'temp'))
     expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).dataRoot).toBe(join(dir, 'real'))
   })

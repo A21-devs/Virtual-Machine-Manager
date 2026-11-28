@@ -37,7 +37,7 @@ export function installMockApi(): void {
   const isos = ['C:\\Users\\you\\VMs\\ISOs\\kali-linux-2026.2-installer-amd64.iso', 'C:\\Users\\you\\VMs\\ISOs\\Parrot-home-7.3_amd64.iso']
 
   const startRoot = 'C:\\Users\\you\\VMs'
-  let settings: AppSettings = { dataRoot: startRoot, qemuPath: '' }
+  let settings: AppSettings = { dataRoot: startRoot, qemuPath: '', closeBehavior: 'ask' }
   const looksLikeQemu = (p: string) => /qemu-system-x86_64\.exe$/i.test(p)
 
   const api: VmmApi = {

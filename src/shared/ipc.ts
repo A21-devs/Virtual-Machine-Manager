@@ -62,12 +62,16 @@ export interface Profile {
   hasShot: boolean
 }
 
+/** What closing the window does while VMs run. ask: the dialog, tray: keep them running, quit: shut them down */
+export type CloseBehavior = 'ask' | 'tray' | 'quit'
+
 /** App-wide settings, from settings.json in Electron's userData folder */
 export interface AppSettings {
   /** where vms, disks, ISOs, logs and profiles live */
   dataRoot: string
   /** full path to qemu-system-x86_64.exe, '' = find it automatically */
   qemuPath: string
+  closeBehavior: CloseBehavior
 }
 
 /** What qemu-img says about a VM's disk file. exists is false before the VM's first boot. */
