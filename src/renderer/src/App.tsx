@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { VmConfig } from '@shared/config'
 import type { HostInfo, PowerAction, VmRuntimeState, VmStatus, VmUsage } from '@shared/ipc'
 import Sidebar from './components/Sidebar'
@@ -11,7 +12,7 @@ import Modal from './components/Modal'
 import CloneDialog from './components/CloneDialog'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
-import { errText, fileName } from './util'
+import { errText, fileName, filterVms, isTyping } from './util'
 
 const HISTORY = 60 // usage samples kept per VM, 2 s apart = two minutes
 
@@ -33,6 +34,8 @@ export default function App() {
   const [droppedIso, setDroppedIso] = useState<string | null>(null)
   const [cloning, setCloning] = useState(false) // the clone dialog is open
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [query, setQuery] = useState('') // the library filter
+  const filterRef = useRef<HTMLInputElement>(null)
   const toasts = useToasts()
 
   const refresh = useCallback(async () => {
@@ -191,6 +194,51 @@ export default function App() {
     }, `Could not start ${name}`)
   }
 
+  // ---- keyboard shortcuts ----
+  // the listener is added once and reads the latest values from here
+  const keys = useRef({ current, status, busy, vms, query, onStart, onDelete, onNew })
+  keys.current = { current, status, busy, vms, query, onStart, onDelete, onNew }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // dialogs have their own keys (Esc, Enter in forms), and nothing behind them should react
+      if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return
+      const k = keys.current
+      const ctrl = e.ctrlKey && !e.altKey && !e.metaKey
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+      if (ctrl && !e.shiftKey && key === 'n') {
+        e.preventDefault()
+        k.onNew()
+      } else if (ctrl && key === 'Enter') {
+        e.preventDefault()
+        if (!k.current || k.busy) return
+        if (k.status === 'off') k.onStart()
+        else if (k.status === 'paused') window.vmm.power(k.current.name, 'resume').catch((err) => toasts.push('error', 'Could not resume', errText(err)))
+      } else if (ctrl && !e.shiftKey && key === 'f') {
+        e.preventDefault()
+        filterRef.current?.focus()
+        filterRef.current?.select()
+      } else if ((key === 'ArrowDown' || key === 'ArrowUp') && !e.ctrlKey && !e.altKey) {
+        // only from the library. Elsewhere the arrows scroll the tab or belong to sliders and lists
+        const t = e.target as HTMLElement | null
+        if (!t?.closest('.sidebar') || (isTyping(t) && t !== filterRef.current)) return
+        const list = filterVms(k.vms, k.query)
+        if (!list.length) return
+        e.preventDefault()
+        const i = list.findIndex((v) => v.name === k.current?.name)
+        const next = i < 0 ? 0 : key === 'ArrowDown' ? Math.min(list.length - 1, i + 1) : Math.max(0, i - 1)
+        // rendered right away, so the row to focus is the new one. Focus stays on it for the next arrow and Delete
+        flushSync(() => setSelected(list[next].name))
+        document.querySelector<HTMLElement>('.sidebar .row.active')?.focus()
+      } else if (key === 'Delete' && !e.ctrlKey && !isTyping(e.target) && k.current && k.status === 'off' && !k.busy) {
+        e.preventDefault()
+        k.onDelete(k.current.name)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const onSaveState = () => {
     if (!current) return
     const vm = current
@@ -256,6 +304,9 @@ export default function App() {
           usage={latestUsage}
           selected={selected}
           draftName={null}
+          query={query}
+          onQuery={setQuery}
+          ref={filterRef}
           onSelect={setSelected}
         />
         {current ? (

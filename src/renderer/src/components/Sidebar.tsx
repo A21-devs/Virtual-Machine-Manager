@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { forwardRef } from 'react'
 import { Search } from 'lucide-react'
 import type { VmConfig } from '@shared/config'
 import type { VmStatus, VmUsage } from '@shared/ipc'
 import OsMark from './OsMark'
-import { statusLabel } from '../util'
+import { filterVms, statusLabel } from '../util'
 
 interface Props {
   vms: VmConfig[]
@@ -12,13 +12,16 @@ interface Props {
   usage: Record<string, VmUsage>
   selected: string | null
   draftName: string | null
+  /** the filter text. Kept in App, since the arrow keys move through what it shows */
+  query: string
+  onQuery: (q: string) => void
   onSelect: (name: string) => void
 }
 
-export default function Sidebar({ vms, states, usage, selected, draftName, onSelect }: Props) {
-  const [query, setQuery] = useState('')
-  const q = query.trim().toLowerCase()
-  const shown = q ? vms.filter((v) => v.name.toLowerCase().includes(q)) : vms
+// the ref is the filter box, for Ctrl+F
+const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, states, usage, selected, draftName, query, onQuery, onSelect }, filterRef) {
+  const q = query.trim()
+  const shown = filterVms(vms, query)
 
   return (
     <aside className="sidebar">
@@ -28,7 +31,21 @@ export default function Sidebar({ vms, states, usage, selected, draftName, onSel
       </div>
       <div className="side-search">
         <Search size={14} aria-hidden />
-        <input placeholder="Filter" aria-label="Filter virtual machines" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input
+          ref={filterRef}
+          placeholder="Filter"
+          aria-label="Filter virtual machines"
+          aria-keyshortcuts="Control+F"
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Esc clears the filter, a second Esc leaves the box
+            if (e.key === 'Escape' && query) {
+              e.preventDefault()
+              onQuery('')
+            } else if (e.key === 'Escape') e.currentTarget.blur()
+          }}
+        />
       </div>
       <ul className="tree" role="listbox" aria-label="Virtual machines">
         {draftName && (
@@ -70,4 +87,6 @@ export default function Sidebar({ vms, states, usage, selected, draftName, onSel
       </ul>
     </aside>
   )
-}
+})
+
+export default Sidebar
