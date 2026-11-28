@@ -57,18 +57,23 @@ describe.skipIf(!qemu)('VmRunner with real QEMU', () => {
   })
 
   it('starts, pauses, resumes and force-stops a VM', async () => {
+    expect(runner.runningNames()).toEqual([])
     await runner.start(cfg)
     await waitFor(runner, cfg.name, 'running')
     expect(runner.state(cfg.name).pid).toBeGreaterThan(0)
+    expect(runner.runningNames()).toEqual([cfg.name])
 
     await runner.pause(cfg.name)
     await waitFor(runner, cfg.name, 'paused')
+    // the close prompt counts paused VMs as running too
+    expect(runner.runningNames()).toEqual([cfg.name])
 
     await runner.resume(cfg.name)
     await waitFor(runner, cfg.name, 'running')
 
     runner.kill(cfg.name)
     await waitFor(runner, cfg.name, 'off')
+    expect(runner.runningNames()).toEqual([])
   })
 
   it('takes a PNG of the screen for the live preview, and null once it is off', async () => {
