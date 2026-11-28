@@ -1,4 +1,4 @@
-import { Copy, Pause, Play, Plus, Power, RotateCcw, Save, Square } from 'lucide-react'
+import { Copy, Pause, Play, Plus, Power, RotateCcw, Save, Settings, Square } from 'lucide-react'
 import type { VmConfig } from '@shared/config'
 import type { PowerAction, VmStatus } from '@shared/ipc'
 
@@ -11,6 +11,7 @@ interface Props {
   onPower: (a: PowerAction) => void
   onSaveState: () => void
   onClone: () => void
+  onSettings: () => void
   /** what Save state will do for this VM, shown as the tooltip */
   saveHint: string
   /** the guest is hibernating, Save state was already sent */
@@ -19,7 +20,7 @@ interface Props {
 
 const ICON = 16
 
-export default function Toolbar({ vm, status, busy, onNew, onStart, onPower, onSaveState, onClone, saveHint, saving }: Props) {
+export default function Toolbar({ vm, status, busy, onNew, onStart, onPower, onSaveState, onClone, onSettings, saveHint, saving }: Props) {
   const off = status === 'off'
   const live = status === 'running' || status === 'paused'
   return (
@@ -57,6 +58,10 @@ export default function Toolbar({ vm, status, busy, onNew, onStart, onPower, onS
       <span className="tb-sep" />
       <button className="tb-btn danger" disabled={off || !vm} onClick={() => onPower('kill')} title="Turns the VM off immediately, unsaved work in the guest is lost">
         <Square size={ICON} /> Force off
+      </button>
+      <span className="spacer" />
+      <button className="tb-btn" onClick={onSettings} aria-label="Settings" title="Settings">
+        <Settings size={ICON} />
       </button>
     </div>
   )

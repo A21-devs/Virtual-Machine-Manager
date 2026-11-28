@@ -42,6 +42,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 - Hardware can't be changed while a VM is running, and unsaved edits block Power on so nothing runs with half-applied settings
 - **ISOs:** new files in the ISOs folder show up right away, and you can drop an `.iso` anywhere on the window to open the wizard with it (copied into the ISOs folder, or used where it is)
 - Log tab with each VM's QEMU output, for when a guest won't boot
+- **Settings:** move the data folder (VMs, disks, ISOs, logs) to another drive, or point the app at a QEMU install somewhere else. A QEMU path is checked before it's saved ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Settings))
 - Reads VM configs made by the old PowerShell version, so nothing has to be recreated
 
 | | |
@@ -55,7 +56,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 
 - Windows 10 or 11, 64-bit
 - **Windows Hypervisor Platform** turned on: Start → "Turn Windows features on or off" → tick *Windows Hypervisor Platform* → restart. Without it VMs still run, just much slower.
-- [QEMU for Windows](https://qemu.weilnetz.de/w64/) installed in `C:\Program Files\qemu` (the installer's default), or its files copied into `%USERPROFILE%\VMs\qemu`
+- [QEMU for Windows](https://qemu.weilnetz.de/w64/) installed in `C:\Program Files\qemu` (the installer's default), or its files copied into `%USERPROFILE%\VMs\qemu`. Anywhere else works too if you pick it in Settings
 
 ## Install
 

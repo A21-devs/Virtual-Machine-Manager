@@ -10,6 +10,7 @@ import GuestSetup from './components/GuestSetup'
 import Modal from './components/Modal'
 import CloneDialog from './components/CloneDialog'
 import Wizard from './components/Wizard'
+import Settings from './components/Settings'
 import { errText, fileName } from './util'
 
 const HISTORY = 60 // usage samples kept per VM, 2 s apart = two minutes
@@ -31,6 +32,7 @@ export default function App() {
   const dragDepth = useRef(0) // dragenter/dragleave fire for every child, count them
   const [droppedIso, setDroppedIso] = useState<string | null>(null)
   const [cloning, setCloning] = useState(false) // the clone dialog is open
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const toasts = useToasts()
 
   const refresh = useCallback(async () => {
@@ -243,6 +245,7 @@ export default function App() {
         onPower={onPower}
         onSaveState={onSaveState}
         onClone={onClone}
+        onSettings={() => setSettingsOpen(true)}
         saving={Boolean(current && hibernating.has(current.name))}
         saveHint={saveHint}
       />
@@ -285,6 +288,7 @@ export default function App() {
       <Toasts items={toasts.items} dismiss={toasts.dismiss} />
       {wizard && <Wizard key={wizard.key} host={host} taken={vms.map((v) => v.name)} initialIso={wizard.iso} onCreate={onCreate} onClose={() => setWizard(null)} />}
       {cloning && current && <CloneDialog source={current.name} taken={vms.map((v) => v.name)} onClone={cloneTo} onClose={() => setCloning(false)} />}
+      {settingsOpen && <Settings inUse={host?.dataRoot} onClose={() => setSettingsOpen(false)} onSaved={() => window.vmm.host().then(setHost)} />}
       {setupFor && <GuestSetup vm={setupFor.vm} reason={setupFor.reason} onClose={() => setSetupFor(null)} />}
       {dragging && (
         <div className="drop-overlay" aria-hidden>
