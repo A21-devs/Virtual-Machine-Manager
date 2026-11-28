@@ -1,4 +1,4 @@
-﻿import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, shell } from 'electron'
 import { join } from 'node:path'
 import type { AppSettings } from '@shared/ipc'
 import { registerIpc, type Backend } from './ipc'
@@ -26,7 +26,29 @@ function createWindow(): void {
 
   mainWindow = win
   win.on('closed', () => (mainWindow = null))
-  win.once('ready-to-show', () => win.show())
+  // VMM_SMOKE=1 loads the real app with the window hidden, checks the preload bridge and an IPC
+  // round trip, prints SMOKE OK or SMOKE FAIL and exits. scripts/smoke.mjs runs it.
+  if (process.env.VMM_SMOKE) {
+    win.webContents.once('did-finish-load', async () => {
+      try {
+        const r = await win.webContents.executeJavaScript(
+          `(async () => { for (let i = 0; i < 100 && !document.querySelector('.titlebar span'); i++) await new Promise((r) => setTimeout(r, 100)); const h = await window.vmm.host(); const l = await window.vmm.list(); const s = await window.vmm.settings(); return { api: Object.keys(window.vmm).length, qemu: h.qemuVersion, accel: h.accel, root: h.dataRoot, settingsRoot: s.dataRoot, vms: l.length, title: document.querySelector('.titlebar span')?.textContent ?? null } })()`
+        )
+        if (!r.title) throw new Error('the renderer did not render the title bar')
+        console.log('SMOKE OK ' + JSON.stringify(r))
+        app.exit(0)
+      } catch (e) {
+        console.log('SMOKE FAIL ' + String(e))
+        app.exit(1)
+      }
+    })
+    win.webContents.once('did-fail-load', (_e, code, desc) => {
+      console.log(`SMOKE FAIL page did not load: ${desc} (${code})`)
+      app.exit(1)
+    })
+  } else {
+    win.once('ready-to-show', () => win.show())
+  }
 
   // open external links in the real browser, never inside the app
   win.webContents.setWindowOpenHandler(({ url }) => {
