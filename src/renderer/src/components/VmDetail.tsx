@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { validateVmName, type VmConfig } from '@shared/config'
 import type { HostInfo, VmStatus, VmUsage } from '@shared/ipc'
 import OsMark from './OsMark'
@@ -47,6 +47,21 @@ export default function VmDetail(props: Props) {
   const diskError =
     !Number.isInteger(form.diskSizeGB) || form.diskSizeGB < 5 || form.diskSizeGB > 16384 ? 'Pick a whole number from 5 to 16384 GB' : null
   const forwardsInvalid = form.forwards.some((_f, i) => forwardError(form.forwards, i) !== null)
+  // same rule as the Save button on the Hardware tab
+  const canSave = dirty && !nameError && !diskError && !forwardsInvalid && status === 'off'
+
+  // Ctrl+S saves the hardware form from any tab
+  const save = useRef(() => {})
+  save.current = () => canSave && onSave(form, vm.name)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      if (!document.querySelector('[role="dialog"]')) save.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   // the toolbar lives in App, it needs to know when Power on would ignore unsaved edits
   useEffect(() => {

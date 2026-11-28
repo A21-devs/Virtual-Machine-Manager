@@ -198,7 +198,7 @@ export default function Hardware(props: Props) {
         <button className="btn" disabled={!dirty || locked} onClick={onRevert}>
           {isDraft ? 'Cancel' : 'Revert'}
         </button>
-        <button className="btn primary" disabled={!dirty || Boolean(nameError) || Boolean(diskError) || forwardsInvalid || locked} onClick={onSave}>
+        <button className="btn primary" disabled={!dirty || Boolean(nameError) || Boolean(diskError) || forwardsInvalid || locked} onClick={onSave} title="Save (Ctrl+S)" aria-keyshortcuts="Control+S">
           {isDraft ? 'Create' : 'Save'}
         </button>
       </div>

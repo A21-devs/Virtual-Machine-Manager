@@ -25,16 +25,16 @@ export default function Toolbar({ vm, status, busy, onNew, onStart, onPower, onS
   const live = status === 'running' || status === 'paused'
   return (
     <div className="toolbar" role="toolbar" aria-label="Virtual machine actions">
-      <button className="tb-btn" onClick={onNew}>
+      <button className="tb-btn" onClick={onNew} title="New virtual machine (Ctrl+N)" aria-keyshortcuts="Control+N">
         <Plus size={ICON} /> New
       </button>
       <span className="tb-sep" />
       {off || !vm ? (
-        <button className="tb-btn run" disabled={!vm || busy} onClick={onStart}>
+        <button className="tb-btn run" disabled={!vm || busy} onClick={onStart} title="Power on (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">
           <Play size={ICON} /> Power on
         </button>
       ) : status === 'paused' ? (
-        <button className="tb-btn run" disabled={busy} onClick={() => onPower('resume')}>
+        <button className="tb-btn run" disabled={busy} onClick={() => onPower('resume')} title="Resume (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">
           <Play size={ICON} /> Resume
         </button>
       ) : (
