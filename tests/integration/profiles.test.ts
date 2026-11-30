@@ -49,7 +49,7 @@ describe.skipIf(!qemu)('profiles with real QEMU', () => {
 
   it('asks for guest setup when the agent is missing and leaves the VM running', async () => {
     const cfg = vm('agentless vm')
-    await expect(profiles.take(cfg, 'x', '')).rejects.toThrow(/Power the VM on/)
+    await expect(profiles.take(cfg, 'x', '')).rejects.toThrow(/no disk yet/)
     await runner.start(cfg)
     await waitFor(runner, cfg.name, 'running')
     await runner.pause(cfg.name)
@@ -77,6 +77,13 @@ describe.skipIf(!qemu)('profiles with real QEMU', () => {
     await runner.img().snapshotCreate(cfg.diskPath, QUICKSAVE)
     expect((await profiles.list(cfg)).map((p) => p.tag).sort()).toEqual(['first', 'second'])
     expect((await profiles.list(cfg)).every((p) => p.kind === 'disk' && !p.hasShot)).toBe(true)
+
+    // saving while off is a disk-only snapshot and leaves the VM off
+    const cold = await profiles.take(cfg, 'while off', '')
+    expect(cold.kind).toBe('disk')
+    expect(runner.state(cfg.name).status).toBe('off')
+    expect((await profiles.list(cfg)).find((p) => p.tag === cold.tag)).toMatchObject({ label: 'while off', kind: 'disk' })
+    await profiles.remove(cfg, cold.tag)
 
     // launch while off: rolls back and boots. A second call meanwhile is refused.
     const launching = profiles.launch(cfg, 'first', false)
