@@ -66,22 +66,28 @@ export function saveConfig(paths: DataPaths, cfg: VmConfig, previousName?: strin
   const err = validateVmName(cfg.name)
   if (err) throw new Error(err)
   const clean = normalizeConfig(cfg, paths.disks)
+  const renamed = Boolean(previousName) && previousName !== clean.name
+  if (renamed && validateVmName(previousName!)) throw new Error(`No VM called "${previousName}"`)
+  // kali -> Kali is the same file on Windows: it isn't taken by another VM, and the old file
+  // must not be deleted afterwards, renaming the temp file over it already gave it the new case
+  const caseOnly = renamed && previousName!.toLowerCase() === clean.name.toLowerCase()
   const target = configFile(paths, clean.name)
-  if (previousName && previousName !== clean.name && existsSync(target)) {
+  if (renamed && !caseOnly && existsSync(target)) {
     throw new Error(`A VM called "${clean.name}" already exists`)
   }
   // write to a temp file first so a crash never leaves a half-written config
   const tmp = `${target}.tmp`
   writeFileSync(tmp, JSON.stringify(clean, null, 2), 'utf8')
   renameSync(tmp, target)
-  if (previousName && previousName !== clean.name) {
-    const old = configFile(paths, previousName)
+  if (renamed && !caseOnly) {
+    const old = configFile(paths, previousName!)
     if (existsSync(old)) unlinkSync(old)
   }
   return clean
 }
 
 export function deleteConfig(paths: DataPaths, name: string): void {
+  if (validateVmName(name)) throw new Error(`No VM called "${name}"`)
   const f = configFile(paths, name)
   if (existsSync(f)) unlinkSync(f)
 }
