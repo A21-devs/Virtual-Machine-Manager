@@ -46,6 +46,12 @@ describe('normalizeConfig', () => {
     expect(normalizeConfig({ name: 'Kali', autostart: true, resumeLast: true }, DISKS)).toMatchObject({ autostart: true, resumeLast: true })
   })
 
+  it('leaves sound off unless it is really on', () => {
+    expect(normalizeConfig({ name: 'Kali' }, DISKS).sound).toBe(false)
+    expect(normalizeConfig({ name: 'Kali', sound: 'true' }, DISKS).sound).toBe(false)
+    expect(normalizeConfig({ name: 'Kali', sound: true }, DISKS).sound).toBe(true)
+  })
+
   it('survives null', () => {
     expect(normalizeConfig(null, DISKS).name).toBe('Untitled VM')
   })

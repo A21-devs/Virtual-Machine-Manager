@@ -48,6 +48,16 @@ function freePort(): Promise<number> {
   })
 }
 
+/**
+ * What the UI shows when QEMU dies during boot. An -audiodev that can't open the host's
+ * sound output is fatal in QEMU, so point at the setting that causes it.
+ */
+export function bootFailure(stderr: string, code: number | null, sound: boolean): string {
+  const msg = stderr.trim() || `QEMU exited with code ${code}`
+  if (sound && /audio|dsound/i.test(stderr)) return `Could not open the host's sound output. Turn off Sound on the Hardware tab to start without audio. QEMU said: ${msg}`
+  return msg
+}
+
 /** true when nothing has 127.0.0.1:port bound for that protocol, which is where port forwards bind */
 export function isPortFree(port: number, proto: 'tcp' | 'udp' = 'tcp'): Promise<boolean> {
   return new Promise((resolve) => {
@@ -174,7 +184,7 @@ export class VmRunner extends EventEmitter {
       this.setStatus(cfg.name, 'off')
       // died during boot = config problem, tell the UI why
       if (!entry.expectedExit && Date.now() - entry.startedAt < 3000 && code !== 0) {
-        this.emit('crash', { name: cfg.name, message: stderr.trim() || `QEMU exited with code ${code}` })
+        this.emit('crash', { name: cfg.name, message: bootFailure(stderr, code, cfg.sound) })
       }
     })
 

@@ -42,6 +42,8 @@ export interface VmConfig {
   autostart: boolean
   /** on autostart, restore the quick save state if there is one */
   resumeLast: boolean
+  /** Intel HDA speakers through the Windows sound output */
+  sound: boolean
 }
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -74,7 +76,8 @@ export function defaultConfig(name: string, diskDir: string): VmConfig {
     diskBus: 'virtio',
     forwards: [],
     autostart: false,
-    resumeLast: false
+    resumeLast: false,
+    sound: false
   }
 }
 
@@ -107,7 +110,8 @@ export function normalizeConfig(raw: unknown, diskDir: string): VmConfig {
     diskBus: pick(r.diskBus, ['virtio', 'ide', 'sata'], 'ide'),
     forwards: normalizeForwards(r.forwards),
     autostart: r.autostart === true,
-    resumeLast: r.resumeLast === true
+    resumeLast: r.resumeLast === true,
+    sound: r.sound === true
   }
 }
 
