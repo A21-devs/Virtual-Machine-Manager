@@ -224,6 +224,9 @@ export function registerIpc(ctx: IpcContext): Backend {
   })
 
   ipcMain.handle('saveState', async (_e, name: string): Promise<SaveStateResult> => {
+    // a profile save may be waiting for this guest to hibernate, a second request would
+    // hibernate it for the toolbar instead and the profile would snapshot the wrong save
+    notBusy(name)
     const accel = runner.accelOf(name)
     if (!accel) throw new Error(`${name} is not running`)
     if (accel === 'tcg') {
@@ -274,7 +277,10 @@ export function registerIpc(ctx: IpcContext): Backend {
   ipcMain.handle('profileShot', (_e, name: string, tag: string) => profiles.shot(byName(name).name, tag))
 
   ipcMain.handle('power', async (_e, name: string, action: PowerAction) => {
+    // Force off stays available: it's the way out when a guest never finishes hibernating
     if (action === 'kill') return runner.kill(name)
+    // pause, reset or shut down in the middle of a profile save would stall or break the hibernation
+    notBusy(name)
     await runner[action](name)
   })
 
