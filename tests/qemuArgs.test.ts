@@ -81,6 +81,17 @@ describe('buildQemuArgs', () => {
     expect(valueAfter(buildQemuArgs(base({ forwards, network: 'none' }), opts()), '-nic')).toBe('none')
   })
 
+  it('adds HDA speakers only when sound is on, without a line-in', () => {
+    const quiet = buildQemuArgs(base(), opts())
+    expect(quiet).not.toContain('-audiodev')
+    expect(quiet).not.toContain('intel-hda')
+    const args = buildQemuArgs(base({ sound: true }), opts())
+    expect(valueAfter(args, '-audiodev')).toBe('dsound,id=snd0')
+    expect(args).toContain('intel-hda')
+    expect(args).toContain('hda-output,audiodev=snd0')
+    expect(args.some((a) => a.startsWith('hda-duplex') || a.startsWith('hda-micro'))).toBe(false)
+  })
+
   it('appends extra args last', () => {
     const args = buildQemuArgs(base({ extraArgs: '-device intel-hda' }), opts())
     expect(args.slice(-2)).toEqual(['-device', 'intel-hda'])
