@@ -25,6 +25,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 - Hyper-V acceleration (WHPX) when Windows Hypervisor Platform is on, and plain emulation (TCG) when it isn't
 - Fast defaults: virtio disk and network, q35 machine, USB tablet so the mouse isn't captured
 - **Auto-start:** mark a VM to start when the app opens, and optionally resume its save state
+- **Sound:** optional Intel HD Audio per VM, played through your PC's speakers ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Hardware-settings))
 - **Live preview:** the Summary tab shows the running VM's screen, refreshed every 2 seconds while the app is in front
 - **CPU and memory:** what each running VM really uses, as a number in the library and with two-minute graphs on the Summary tab
 - **Closing with VMs running:** the app asks whether to keep them running in the tray or shut them down cleanly and quit, and can remember the answer. The tray icon lists running VMs with Shut down and Force off
