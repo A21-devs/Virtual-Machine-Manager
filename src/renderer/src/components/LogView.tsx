@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import type { VmStatus } from '@shared/ipc'
 import type { PushToast } from './Toasts'
+import { errText } from '../util'
 
 export default function LogView({ name, status, toast }: { name: string; status: VmStatus; toast: PushToast }) {
   const [text, setText] = useState<string | null>(null)
@@ -9,10 +10,13 @@ export default function LogView({ name, status, toast }: { name: string; status:
 
   const load = () => window.vmm.readLog(name).then(setText)
   const open = async () => {
-    const err = await window.vmm.openLog(name).catch((e: unknown) => String(e))
+    const err = await window.vmm.openLog(name).catch(errText)
     if (err) toast('error', "Couldn't open the log", err)
   }
   const empty = !text
+
+  // a different VM: drop the old one's log so it isn't shown (or opened) under the new name
+  useEffect(() => setText(null), [name])
 
   useEffect(() => {
     load()
