@@ -174,6 +174,7 @@ function Summary({ vm, status, host, usage }: { vm: VmConfig; status: VmStatus; 
       : []),
     ['Display', `${vm.video.toUpperCase()} · ${vm.display === 'auto' ? 'SDL' : vm.display.toUpperCase()} window`],
     ['Firmware', vm.firmware === 'uefi' ? 'UEFI' : 'BIOS'],
+    ['Sound', vm.sound ? 'Intel HD Audio' : 'None'],
     ['Startup', vm.autostart ? `Starts with the app${vm.resumeLast ? ', resumes saved state' : ''}` : 'Manual'],
     ['Disk file', <span className="mono" title={vm.diskPath}>{vm.diskPath}</span>]
   ]

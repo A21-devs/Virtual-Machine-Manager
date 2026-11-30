@@ -155,7 +155,13 @@ export default function Hardware(props: Props) {
           </Row>
         </Group>
 
-        <Group title="Startup">
+        <Group title="Sound and startup">
+          <Row label="Sound" hint="Speakers only, played through this PC's default output. Windows and most Linux guests have the driver built in">
+            <label className="check">
+              <input type="checkbox" checked={form.sound} onChange={(e) => set('sound', e.target.checked)} />
+              Intel HD Audio
+            </label>
+          </Row>
           <Row label="When the app opens">
             <label className="check">
               <input type="checkbox" checked={form.autostart} onChange={(e) => set('autostart', e.target.checked)} />
