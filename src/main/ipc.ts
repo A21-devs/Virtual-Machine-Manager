@@ -236,7 +236,11 @@ export function registerIpc(ctx: IpcContext): Backend {
   })
 
   ipcMain.handle('profiles', (_e, name: string) => profiles.list(byName(name)))
-  ipcMain.handle('takeProfile', (_e, name: string, label: string, note: string): Promise<Profile> => profiles.take(byName(name), String(label), String(note ?? '')))
+  ipcMain.handle('takeProfile', (_e, name: string, label: string, note: string): Promise<Profile> => {
+    // a profile of a VM that is off writes into its disk, which a compact or clone is reading or replacing
+    notBusy(name)
+    return profiles.take(byName(name), String(label), String(note ?? ''))
+  })
   ipcMain.handle('launchProfile', (_e, name: string, tag: string, force: boolean) => {
     notBusy(name)
     return profiles.launch(byName(name), tag, force === true)
