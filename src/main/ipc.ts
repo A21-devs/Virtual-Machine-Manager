@@ -105,6 +105,8 @@ export function registerIpc(ctx: IpcContext): Backend {
   })
 
   ipcMain.handle('save', (_e, cfg: VmConfig, previousName?: string) => {
+    // a rename deletes the old config file, so the old name has to be a VM that exists
+    if (previousName !== undefined && previousName !== cfg.name) byName(previousName)
     notBusy(previousName ?? cfg.name)
     const saved = saveConfig(paths, cfg, previousName)
     // labels and screenshots are kept by VM name, so they have to move along
@@ -175,6 +177,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   ipcMain.handle('compactDisk', (_e, name: string) => withDiskWork(name, 'having its disk compacted', () => compactDisk(runner, byName(name))))
 
   ipcMain.handle('remove', (_e, name: string) => {
+    byName(name) // only a real VM, the name ends up in file paths
     notBusy(name)
     if (runner.state(name).status !== 'off') throw new Error('Turn the VM off before deleting it')
     deleteConfig(paths, name) // the disk file is kept on purpose

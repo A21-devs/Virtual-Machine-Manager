@@ -227,7 +227,8 @@ export class Profiles {
   /** keeps labels and screenshots attached when a VM is renamed */
   rename(from: string, to: string): void {
     if (from === to || !existsSync(this.dir(from))) return
-    if (!existsSync(this.dir(to))) {
+    // a case-only rename is the same folder on Windows, the merge below would delete it
+    if (!existsSync(this.dir(to)) || from.toLowerCase() === to.toLowerCase()) {
       renameSync(this.dir(from), this.dir(to))
       return
     }
