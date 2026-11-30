@@ -34,6 +34,11 @@ export function installMockApi(): void {
   const running = (name: string) => (states[name]?.status ?? 'off') !== 'off'
   // the first live save of each VM pretends the guest agent is missing, so the setup dialog can be tried
   const agentReady = new Set<string>()
+  // VMs in the middle of a live profile save, the toolbar is refused like the real backend does
+  const profileBusy = new Set<string>()
+  const notBusy = (name: string) => {
+    if (profileBusy.has(name)) throw new Error(`${name} is busy with a profile. Wait for it to finish.`)
+  }
   const isos = ['C:\\Users\\you\\VMs\\ISOs\\kali-linux-2026.2-installer-amd64.iso', 'C:\\Users\\you\\VMs\\ISOs\\Parrot-home-7.3_amd64.iso']
 
   const startRoot = 'C:\\Users\\you\\VMs'
@@ -74,12 +79,14 @@ export function installMockApi(): void {
     power: async (name, action) => {
       const s = states[name]
       if (!s) return
+      if (action !== 'kill') notBusy(name)
       if (action === 'pause') emit({ ...s, status: 'paused' })
       if (action === 'resume') emit({ ...s, status: 'running' })
       if (action === 'kill' || action === 'shutdown') later(400, () => emit({ name, status: 'off', pid: null, startedAt: null }))
     },
     states: async () => Object.values(states),
     saveState: async (name) => {
+      notBusy(name)
       // the mock pretends to be WHPX: the guest hibernates and powers off by itself
       later(1500, () => emit({ name, status: 'off', pid: null, startedAt: null }))
       return { method: 'hibernate' }
@@ -99,7 +106,8 @@ export function installMockApi(): void {
         agentReady.add(name)
         throw new Error('needs-guest-setup: The guest agent is not answering.')
       }
-      await new Promise((r) => setTimeout(r, 1500))
+      profileBusy.add(name)
+      await new Promise((r) => setTimeout(r, 1500)).finally(() => profileBusy.delete(name))
       const p: Profile = { tag: `p${Date.now().toString(36)}`, label: label.trim(), note: note.trim(), created: Date.now(), kind: 'session', hasShot: true }
       profiles[name] = [p, ...(profiles[name] ?? [])]
       return p
