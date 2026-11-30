@@ -1,8 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { findQemu, dataPaths } from '../src/main/paths'
+import { findOnPath, findQemu, dataPaths } from '../src/main/paths'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from '../src/main/settings'
 
 const dir = mkdtempSync(join(tmpdir(), 'vmm-settings-'))
@@ -57,6 +57,47 @@ describe('findQemu', () => {
     expect(findQemu(paths, exe)).toBe(exe)
     // a set path that's gone means QEMU is missing, not "quietly use another one"
     expect(findQemu(paths, join(dir, 'gone', 'qemu-system-x86_64.exe'))).toBeNull()
+  })
+
+  // a folder with an empty qemu-system-x86_64.exe in it, existsSync is all findOnPath checks
+  const qemuIn = (...parts: string[]) => {
+    const d = join(dir, ...parts)
+    mkdirSync(d, { recursive: true })
+    writeFileSync(join(d, 'qemu-system-x86_64.exe'), '')
+    return d
+  }
+
+  it('finds QEMU in the first PATH folder that has it', () => {
+    const empty = join(dir, 'path-empty')
+    mkdirSync(empty, { recursive: true })
+    const first = qemuIn('path-a')
+    qemuIn('path-b')
+    const PATH = ['', empty, `"${first}"`, join(dir, 'path-b')].join(';')
+    expect(findOnPath({ PATH })).toBe(join(first, 'qemu-system-x86_64.exe'))
+    // Windows spells it Path, process.env doesn't care but a plain object does
+    expect(findOnPath({ Path: first })).toBe(join(first, 'qemu-system-x86_64.exe'))
+  })
+
+  it('skips relative PATH entries and finds nothing on an empty PATH', () => {
+    expect(findOnPath({ PATH: '.;qemu' })).toBeNull()
+    expect(findOnPath({})).toBeNull()
+  })
+
+  it('follows a scoop shim to the real install', () => {
+    const real = qemuIn('scoop', 'apps', 'qemu', 'current')
+    const shims = qemuIn('scoop', 'shims')
+    writeFileSync(join(shims, 'qemu-system-x86_64.shim'), `path = "${join(real, 'qemu-system-x86_64.exe')}"\r\n`)
+    expect(findOnPath({ PATH: shims })).toBe(join(real, 'qemu-system-x86_64.exe'))
+    // a shim pointing at something that's gone falls back to the shim itself
+    writeFileSync(join(shims, 'qemu-system-x86_64.shim'), `path = "${join(dir, 'gone.exe')}"`)
+    expect(findOnPath({ PATH: shims })).toBe(join(shims, 'qemu-system-x86_64.exe'))
+  })
+
+  it('prefers the data folder over PATH', () => {
+    const data = dataPaths(join(dir, 'data-with-qemu'))
+    qemuIn('data-with-qemu', 'qemu')
+    const onPath = qemuIn('path-c')
+    expect(findQemu(data, '', { PATH: onPath })).toBe(join(data.qemuDir, 'qemu-system-x86_64.exe'))
   })
 })
 
