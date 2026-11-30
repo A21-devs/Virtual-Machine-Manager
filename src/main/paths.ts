@@ -73,7 +73,15 @@ function scoopTarget(exe: string): string | null {
 }
 
 export const qemuImgFor = (qemu: string) => join(dirname(qemu), 'qemu-img.exe')
-export const qemuShareFor = (qemu: string) => join(dirname(qemu), 'share')
+/**
+ * QEMU's data folder (UEFI firmware). The Windows installer and scoop keep it in share\ next to
+ * the exe, MSYS2 in ..\share\qemu (mingw64\bin -> mingw64\share\qemu).
+ */
+export function qemuShareFor(qemu: string): string {
+  const beside = join(dirname(qemu), 'share')
+  const msys = join(dirname(qemu), '..', 'share', 'qemu')
+  return !existsSync(beside) && existsSync(msys) ? msys : beside
+}
 
 // per path: Settings can point at a different QEMU while the app runs
 const versionCache = new Map<string, string>()

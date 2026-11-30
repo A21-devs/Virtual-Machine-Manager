@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { findOnPath, findQemu, dataPaths } from '../src/main/paths'
+import { findOnPath, findQemu, dataPaths, qemuShareFor } from '../src/main/paths'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from '../src/main/settings'
 
 const dir = mkdtempSync(join(tmpdir(), 'vmm-settings-'))
@@ -98,6 +98,27 @@ describe('findQemu', () => {
     qemuIn('data-with-qemu', 'qemu')
     const onPath = qemuIn('path-c')
     expect(findQemu(data, '', { PATH: onPath })).toBe(join(data.qemuDir, 'qemu-system-x86_64.exe'))
+  })
+})
+
+describe('qemuShareFor', () => {
+  it('uses share next to the exe, like the Windows installer', () => {
+    const bin = join(dir, 'win-install')
+    mkdirSync(join(bin, 'share'), { recursive: true })
+    mkdirSync(join(dir, 'share', 'qemu'), { recursive: true }) // an unrelated folder one level up
+    expect(qemuShareFor(join(bin, 'qemu-system-x86_64.exe'))).toBe(join(bin, 'share'))
+  })
+
+  it("finds MSYS2's share\\qemu one level up", () => {
+    const prefix = join(dir, 'msys64', 'mingw64')
+    mkdirSync(join(prefix, 'bin'), { recursive: true })
+    mkdirSync(join(prefix, 'share', 'qemu'), { recursive: true })
+    expect(qemuShareFor(join(prefix, 'bin', 'qemu-system-x86_64.exe'))).toBe(join(prefix, 'share', 'qemu'))
+  })
+
+  it('falls back to share next to the exe when neither exists', () => {
+    const bin = join(dir, 'bare', 'bin')
+    expect(qemuShareFor(join(bin, 'qemu-system-x86_64.exe'))).toBe(join(bin, 'share'))
   })
 })
 
