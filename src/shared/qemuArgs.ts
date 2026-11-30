@@ -96,6 +96,11 @@ export function buildQemuArgs(cfg: VmConfig, opts: LaunchOptions): string[] {
   // burns host CPU, which is a big part of the "laggy mouse" feeling.
   if (cfg.usbTablet) push('-device', 'qemu-xhci,id=xhci', '-device', 'usb-tablet,bus=xhci.0')
 
+  // ---- sound ----
+  // Output only (hda-output, not hda-duplex): a duplex codec gives the guest a line-in
+  // that DirectSound feeds from the host's default recording device.
+  if (cfg.sound) push('-audiodev', 'dsound,id=snd0', '-device', 'intel-hda', '-device', 'hda-output,audiodev=snd0')
+
   // ---- misc guest quality of life ----
   push('-rtc', cfg.os === 'windows' ? 'base=localtime,clock=host' : 'base=utc,clock=host')
   if (cfg.os === 'linux') push('-device', 'virtio-balloon-pci')
