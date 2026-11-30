@@ -1,7 +1,9 @@
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '@shared/config'
-import { freeDiskPath, logFile } from '../src/main/store'
+import { deleteLog, freeDiskPath, logFile, moveLog } from '../src/main/store'
 
 describe('freeDiskPath', () => {
   const dir = join('C:', 'VMs', 'disks')
@@ -35,5 +37,53 @@ describe('logFile', () => {
     expect(() => logFile(logs, vms, 'Parrot')).toThrow(/No VM called/)
     expect(() => logFile(logs, vms, '..\\..\\Windows\\win')).toThrow(/No VM called/)
     expect(() => logFile(logs, vms, '../settings')).toThrow(/No VM called/)
+  })
+})
+
+describe('moveLog and deleteLog', () => {
+  let logs: string
+  const log = (name: string) => join(logs, `${name}.log`)
+  beforeEach(() => {
+    logs = mkdtempSync(join(tmpdir(), 'vmm-logs-'))
+  })
+  afterEach(() => rmSync(logs, { recursive: true, force: true }))
+
+  it('moves the log to the new name', () => {
+    writeFileSync(log('Kali'), 'kali output')
+    moveLog(logs, 'Kali', 'Kali Linux')
+    expect(existsSync(log('Kali'))).toBe(false)
+    expect(readFileSync(log('Kali Linux'), 'utf8')).toBe('kali output')
+  })
+
+  it('replaces a log a removed VM left under the new name', () => {
+    writeFileSync(log('Kali'), 'kali output')
+    writeFileSync(log('Parrot'), 'old parrot output')
+    moveLog(logs, 'Kali', 'Parrot')
+    expect(readFileSync(log('Parrot'), 'utf8')).toBe('kali output')
+  })
+
+  it('keeps the log on a case-only rename', () => {
+    writeFileSync(log('kali'), 'kali output')
+    moveLog(logs, 'kali', 'Kali')
+    expect(readdirSync(logs)).toEqual(['Kali.log'])
+  })
+
+  it('does nothing for a VM that never ran', () => {
+    moveLog(logs, 'Kali', 'Kali Linux')
+    expect(readdirSync(logs)).toEqual([])
+  })
+
+  it('ignores names that are not VM names', () => {
+    writeFileSync(log('Kali'), 'kali output')
+    moveLog(logs, 'Kali', '..\\outside')
+    deleteLog(logs, '..\\Kali')
+    expect(readdirSync(logs)).toEqual(['Kali.log'])
+  })
+
+  it('deletes the log of a removed VM', () => {
+    writeFileSync(log('Kali'), 'kali output')
+    deleteLog(logs, 'Kali')
+    deleteLog(logs, 'Never ran')
+    expect(readdirSync(logs)).toEqual([])
   })
 })
