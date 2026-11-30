@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '@shared/config'
-import { deleteLog, freeDiskPath, logFile, moveLog } from '../src/main/store'
+import { dataPaths } from '../src/main/paths'
+import { deleteConfig, deleteLog, freeDiskPath, listConfigs, logFile, moveLog, saveConfig } from '../src/main/store'
 
 describe('freeDiskPath', () => {
   const dir = join('C:', 'VMs', 'disks')
@@ -85,5 +86,47 @@ describe('moveLog and deleteLog', () => {
     deleteLog(logs, 'Kali')
     deleteLog(logs, 'Never ran')
     expect(readdirSync(logs)).toEqual([])
+  })
+})
+
+describe('saveConfig renames and deleteConfig', () => {
+  let root: string
+  const setup = () => {
+    root = mkdtempSync(join(tmpdir(), 'vmm-store-'))
+    const paths = dataPaths(root)
+    mkdirSync(paths.vms, { recursive: true })
+    return paths
+  }
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  it('renames a VM', () => {
+    const paths = setup()
+    saveConfig(paths, defaultConfig('Kali', paths.disks))
+    saveConfig(paths, defaultConfig('Kali Linux', paths.disks), 'Kali')
+    expect(readdirSync(paths.vms)).toEqual(['Kali Linux.json'])
+  })
+
+  it('refuses a rename onto another VM', () => {
+    const paths = setup()
+    saveConfig(paths, defaultConfig('Kali', paths.disks))
+    saveConfig(paths, defaultConfig('Parrot', paths.disks))
+    expect(() => saveConfig(paths, defaultConfig('Parrot', paths.disks), 'Kali')).toThrow(/already exists/)
+    expect(readdirSync(paths.vms).sort()).toEqual(['Kali.json', 'Parrot.json'])
+  })
+
+  it('renames to the same name in different case without losing the config', () => {
+    const paths = setup()
+    saveConfig(paths, { ...defaultConfig('kali', paths.disks), ramMB: 2048 })
+    saveConfig(paths, { ...defaultConfig('Kali', paths.disks), ramMB: 4096 }, 'kali')
+    expect(readdirSync(paths.vms)).toEqual(['Kali.json'])
+    expect(listConfigs(paths).map((c) => [c.name, c.ramMB])).toEqual([['Kali', 4096]])
+  })
+
+  it('refuses names that would leave the VMs folder', () => {
+    const paths = setup()
+    writeFileSync(join(root, 'outside.json'), '{}')
+    expect(() => saveConfig(paths, defaultConfig('Kali', paths.disks), '..\\outside')).toThrow(/No VM called/)
+    expect(() => deleteConfig(paths, '..\\outside')).toThrow(/No VM called/)
+    expect(existsSync(join(root, 'outside.json'))).toBe(true)
   })
 })

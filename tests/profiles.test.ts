@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -42,6 +42,14 @@ describe('profile folders', () => {
     expect(meta.p0.label).toBe('stale')
     expect(profiles.shot('new', 'p1')).not.toBeNull()
     expect(existsSync(join(paths.profiles, 'old'))).toBe(false)
+  })
+
+  it('keeps the folder on a case-only rename', () => {
+    const { paths, profiles } = setup()
+    put(join(paths.profiles, 'kali'), { p1: { label: 'mine', note: '', created: 1 } }, ['p1'])
+    profiles.rename('kali', 'Kali')
+    expect(readdirSync(paths.profiles)).toEqual(['Kali'])
+    expect(profiles.shot('Kali', 'p1')).not.toBeNull()
   })
 
   it('refuses tags that would leave the profiles folder', () => {
