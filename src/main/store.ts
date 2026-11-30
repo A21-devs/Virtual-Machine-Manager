@@ -18,6 +18,16 @@ export function freeDiskPath(diskDir: string, name: string, used: string[], exis
   }
 }
 
+/**
+ * The QEMU log of the VM called name. Only a name that belongs to a real VM is accepted, the
+ * name comes from the renderer and would otherwise reach outside the logs folder.
+ */
+export function logFile(logsDir: string, vms: VmConfig[], name: string): string {
+  const cfg = vms.find((c) => c.name === name)
+  if (!cfg) throw new Error(`No VM called "${name}"`)
+  return join(logsDir, `${cfg.name}.log`)
+}
+
 export function listConfigs(paths: DataPaths): VmConfig[] {
   return readdirSync(paths.vms)
     .filter((f) => f.toLowerCase().endsWith('.json'))
