@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { execFile } from 'node:child_process'
 
 export interface DataPaths {
@@ -30,18 +30,46 @@ export function dataPaths(root = join(homedir(), 'VMs')): DataPaths {
   return p
 }
 
+const QEMU_EXE = 'qemu-system-x86_64.exe'
+
 /**
  * The path from settings if one is set (null if it's gone), otherwise the data folder's
- * qemu folder, then the normal install location.
+ * qemu folder, then the normal install location, then the folders on PATH (scoop, MSYS2,
+ * a custom install folder added to PATH). env is only passed in by tests.
  */
-export function findQemu(paths: DataPaths, override = ''): string | null {
+export function findQemu(paths: DataPaths, override = '', env: NodeJS.ProcessEnv = process.env): string | null {
   if (override) return existsSync(override) ? override : null
-  const candidates = [
-    join(paths.qemuDir, 'qemu-system-x86_64.exe'),
-    'C:\\Program Files\\qemu\\qemu-system-x86_64.exe'
-  ]
+  const candidates = [join(paths.qemuDir, QEMU_EXE), `C:\\Program Files\\qemu\\${QEMU_EXE}`]
   for (const c of candidates) if (existsSync(c)) return c
+  return findOnPath(env)
+}
+
+/** qemu-system-x86_64.exe in the first PATH folder that has it, with scoop's shim resolved */
+export function findOnPath(env: NodeJS.ProcessEnv): string | null {
+  // process.env ignores case on Windows, a plain object passed in doesn't
+  const path = env.PATH ?? env.Path ?? ''
+  for (const raw of path.split(';')) {
+    const dir = raw.trim().replace(/^"(.*)"$/, '$1')
+    // a relative entry (like .) would depend on the app's working folder, skip it
+    if (!dir || !isAbsolute(dir)) continue
+    const exe = join(dir, QEMU_EXE)
+    if (existsSync(exe)) return scoopTarget(exe) ?? exe
+  }
   return null
+}
+
+/**
+ * scoop puts a small launcher in its shims folder, with the real path in a .shim file next to
+ * it. The real folder is the one with qemu-img.exe and share\ (UEFI firmware), so use that.
+ */
+function scoopTarget(exe: string): string | null {
+  try {
+    const shim = readFileSync(exe.replace(/\.exe$/i, '.shim'), 'utf8')
+    const m = /^path\s*=\s*"?([^"\r\n]+?)"?\s*$/m.exec(shim)
+    return m && isAbsolute(m[1]) && existsSync(m[1]) ? m[1] : null
+  } catch {
+    return null
+  }
 }
 
 export const qemuImgFor = (qemu: string) => join(dirname(qemu), 'qemu-img.exe')
