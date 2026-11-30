@@ -146,7 +146,8 @@ export interface VmmApi {
   /** restarts the app. Refused while VMs are running */
   relaunch(): Promise<void>
   openDataFolder(): Promise<void>
-  openLog(name: string): Promise<void>
+  /** empty when the log opened, otherwise the reason it didn't */
+  openLog(name: string): Promise<string>
   readLog(name: string): Promise<string>
   onState(cb: (s: VmRuntimeState) => void): () => void
   onCrash(cb: (c: { name: string; message: string }) => void): () => void

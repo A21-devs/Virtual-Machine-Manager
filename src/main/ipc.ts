@@ -272,7 +272,12 @@ export function registerIpc(ctx: IpcContext): Backend {
     typeof port === 'number' && validPort(port) ? isPortFree(port, proto === 'udp' ? 'udp' : 'tcp') : false
   )
   ipcMain.handle('openDataFolder', () => shell.openPath(paths.root))
-  ipcMain.handle('openLog', (_e, name: string) => shell.openPath(logFile(paths.logs, listConfigs(paths), name)))
+  // openPath reports failures as a string instead of throwing, hand it to the renderer to show
+  ipcMain.handle('openLog', async (_e, name: string): Promise<string> => {
+    const file = logFile(paths.logs, listConfigs(paths), name)
+    if (!existsSync(file)) return 'There is no log yet. It is written the first time the VM starts.'
+    return shell.openPath(file)
+  })
   ipcMain.handle('readLog', (_e, name: string) => {
     try {
       // an unknown name (VM just removed or renamed) reads as an empty log, like a VM that never ran
