@@ -10,6 +10,8 @@ export interface VmRuntimeState {
 }
 
 export interface HostInfo {
+  /** this app's version, from package.json */
+  appVersion: string
   qemuPath: string | null
   qemuVersion: string | null
   accel: 'whpx' | 'tcg' | null
