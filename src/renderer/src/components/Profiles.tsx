@@ -26,7 +26,8 @@ export default function Profiles({ vm, status, toast, onNeedsSetup }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const off = status === 'off'
-  const canTake = status === 'running' && label.trim() !== '' && busy === null
+  // off saves the disk only. Starting or paused can't do either yet.
+  const canTake = (status === 'running' || off) && label.trim() !== '' && busy === null
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +60,7 @@ export default function Profiles({ vm, status, toast, onNeedsSetup }: Props) {
 
   const save = () => {
     const name = label.trim()
+    const wasOff = off
     act(
       'take',
       async () => {
@@ -66,7 +68,7 @@ export default function Profiles({ vm, status, toast, onNeedsSetup }: Props) {
         setLabel('')
         setNote('')
       },
-      `Saved "${name}". ${vm.name} is coming back up.`
+      wasOff ? `Saved "${name}"` : `Saved "${name}". ${vm.name} is coming back up.`
     )
   }
 
@@ -80,7 +82,9 @@ export default function Profiles({ vm, status, toast, onNeedsSetup }: Props) {
       ? `Saves everything that's open in ${vm.name}. It closes for a moment while it saves, then comes right back. Launch the profile any time to return to exactly this point.`
       : status === 'paused'
         ? `${vm.name} is paused. Resume it to save a profile, a paused guest can't save itself.`
-        : `Power on ${vm.name} to save a profile of everything that's open in it.`
+        : status === 'starting'
+          ? `${vm.name} is starting. Wait until it's up to save a profile.`
+          : `${vm.name} is off, so this saves the disk only. Launching it later boots fresh from that point. Power it on first to save everything that's open.`
 
   return (
     <div className="profiles">
@@ -107,7 +111,7 @@ export default function Profiles({ vm, status, toast, onNeedsSetup }: Props) {
             <Camera size={14} /> {busy === 'take' ? 'Saving…' : 'Save profile'}
           </button>
         </div>
-        {busy === 'take' && <p className="muted saving-note">{vm.name} is writing everything to its disk. This can take a minute with a lot of RAM.</p>}
+        {busy === 'take' && !off && <p className="muted saving-note">{vm.name} is writing everything to its disk. This can take a minute with a lot of RAM.</p>}
       </section>
 
       <section>
