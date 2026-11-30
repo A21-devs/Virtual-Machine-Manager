@@ -103,20 +103,38 @@ export class Profiles {
   }
 
   /**
-   * Saves the running session as a new profile. QEMU can't save WHPX memory, so the guest
-   * hibernates: everything open is written to its own disk and it powers off. Snapshotting
-   * that disk captures the whole session, and booting the snapshot later resumes it.
+   * Saves a new profile. A running VM saves its whole session (see takeSession). A VM that is
+   * off gets a disk-only snapshot, which is quick and needs nothing from the guest.
    */
   take(cfg: VmConfig, label: string, note: string): Promise<Profile> {
-    return this.exclusive(cfg.name, () => this.takeNow(cfg, label, note))
+    return this.exclusive(cfg.name, async () => {
+      const clean = cleanLabel(label)
+      const status = this.runner.state(cfg.name).status
+      if (status === 'off') return this.takeDisk(cfg, clean, note.trim())
+      if (status === 'starting') throw new Error(`${cfg.name} is still starting. Try again once it is up.`)
+      // a stopped guest can't answer the agent, and that would look like the agent is missing
+      if (status !== 'running') throw new Error('Resume the VM first, a paused guest cannot save itself')
+      return this.takeSession(cfg, clean, note.trim())
+    })
   }
 
-  private async takeNow(cfg: VmConfig, label: string, note: string): Promise<Profile> {
-    const clean = cleanLabel(label)
-    const status = this.runner.state(cfg.name).status
-    if (status === 'off') throw new Error('Power the VM on to save a profile of it')
-    // a stopped guest can't answer the agent, and that would look like the agent is missing
-    if (status !== 'running') throw new Error('Resume the VM first, a paused guest cannot save itself')
+  /** qemu-img snapshot -c on the powered-off disk. Launching it later rolls back and boots cold. */
+  private async takeDisk(cfg: VmConfig, label: string, note: string): Promise<Profile> {
+    if (!existsSync(cfg.diskPath)) throw new Error(`${cfg.name} has no disk yet. Power it on once first.`)
+    const tag = `p${Date.now().toString(36)}`
+    await this.runner.img().snapshotCreate(cfg.diskPath, tag)
+    const meta = this.readMeta(cfg.name)
+    meta[tag] = { label, note, created: Date.now() }
+    this.writeMeta(cfg.name, meta)
+    return { tag, label, note, created: meta[tag].created, kind: 'disk', hasShot: false }
+  }
+
+  /**
+   * Saves the running session. QEMU can't save WHPX memory, so the guest hibernates:
+   * everything open is written to its own disk and it powers off. Snapshotting that disk
+   * captures the whole session, and booting the snapshot later resumes it.
+   */
+  private async takeSession(cfg: VmConfig, clean: string, note: string): Promise<Profile> {
     const tag = `p${Date.now().toString(36)}`
 
     mkdirSync(this.dir(cfg.name), { recursive: true })
@@ -139,11 +157,11 @@ export class Profiles {
 
     await this.runner.img().snapshotCreate(cfg.diskPath, tag)
     const meta = this.readMeta(cfg.name)
-    meta[tag] = { label: clean, note: note.trim(), created: Date.now(), session: true }
+    meta[tag] = { label: clean, note, created: Date.now(), session: true }
     this.writeMeta(cfg.name, meta)
     // pick up right where it was, so saving a profile doesn't end the session
     await this.runner.start(cfg)
-    return { tag, label: clean, note: note.trim(), created: meta[tag].created, kind: 'session', hasShot: existsSync(this.shotFile(cfg.name, tag)) }
+    return { tag, label: clean, note, created: meta[tag].created, kind: 'session', hasShot: existsSync(this.shotFile(cfg.name, tag)) }
   }
 
   /** Rolls back to the profile and boots it. A session profile resumes everything that was open. */

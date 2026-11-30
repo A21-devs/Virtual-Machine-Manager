@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { dataPaths } from '../src/main/paths'
+import { defaultConfig } from '@shared/config'
+import type { VmStatus } from '@shared/ipc'
 import { Profiles } from '../src/main/profiles'
 import type { VmRunner } from '../src/main/vmRunner'
 
@@ -48,5 +50,43 @@ describe('profile folders', () => {
     expect(() => profiles.shot('a', '..\\x')).toThrow(/Bad profile id/)
     expect(() => profiles.shot('a', '')).toThrow(/Bad profile id/)
     expect(profiles.shot('a', 'p1')).toBeNull()
+  })
+})
+
+describe('profiles of a VM that is off', () => {
+  // a runner that only knows the VM's status and records qemu-img snapshot calls
+  const fake = (status: VmStatus) => {
+    const created: string[] = []
+    const runner = {
+      state: (name: string) => ({ name, status, pid: null, startedAt: null }),
+      img: () => ({ snapshotCreate: async (_disk: string, tag: string) => void created.push(tag) })
+    } as unknown as VmRunner
+    root = mkdtempSync(join(tmpdir(), 'vmm-prof-unit-'))
+    const paths = dataPaths(root)
+    return { paths, created, profiles: new Profiles(paths, runner) }
+  }
+
+  it('snapshots the disk and keeps the label', async () => {
+    const { paths, created, profiles } = fake('off')
+    const cfg = defaultConfig('cold', paths.disks)
+    mkdirSync(paths.disks, { recursive: true })
+    writeFileSync(cfg.diskPath, '')
+    const p = await profiles.take(cfg, '  clean install ', ' fresh ')
+    expect(p).toMatchObject({ label: 'clean install', note: 'fresh', kind: 'disk', hasShot: false })
+    expect(created).toEqual([p.tag])
+    const meta = JSON.parse(readFileSync(join(paths.profiles, 'cold', 'profiles.json'), 'utf8'))
+    expect(meta[p.tag]).toMatchObject({ label: 'clean install', note: 'fresh' })
+    expect(meta[p.tag].session).toBeUndefined()
+  })
+
+  it('needs a disk to snapshot', async () => {
+    const { paths, created, profiles } = fake('off')
+    await expect(profiles.take(defaultConfig('new', paths.disks), 'x', '')).rejects.toThrow(/no disk yet/)
+    expect(created).toEqual([])
+  })
+
+  it('waits for a VM that is still starting', async () => {
+    const { paths, profiles } = fake('starting')
+    await expect(profiles.take(defaultConfig('boot', paths.disks), 'x', '')).rejects.toThrow(/still starting/)
   })
 })
