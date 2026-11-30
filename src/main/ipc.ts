@@ -1,4 +1,4 @@
-﻿import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
+﻿import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { isAbsolute } from 'node:path'
@@ -67,6 +67,7 @@ export function registerIpc(ctx: IpcContext): Backend {
     const qemuPath = qemu()
     const isos = listIsos(paths.isos, listConfigs(paths))
     return {
+      appVersion: app.getVersion(),
       qemuPath,
       qemuVersion: qemuPath ? await qemuVersion(qemuPath) : null,
       accel: qemuPath ? await detectAccel(qemuPath) : null,

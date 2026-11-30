@@ -42,6 +42,7 @@ export function installMockApi(): void {
 
   const api: VmmApi = {
     host: async () => ({
+      appVersion: '0.0.0-dev',
       qemuPath: settings.qemuPath || 'C:\\Users\\you\\VMs\\qemu\\qemu-system-x86_64.exe',
       qemuVersion: '11.1.0',
       accel: 'whpx',
