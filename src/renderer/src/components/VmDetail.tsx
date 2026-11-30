@@ -118,7 +118,7 @@ export default function VmDetail(props: Props) {
           />
         )}
         {tab === 'profiles' && <Profiles vm={vm} status={status} toast={props.toast} onNeedsSetup={props.onNeedsSetup} />}
-        {tab === 'log' && <LogView name={vm.name} status={status} />}
+        {tab === 'log' && <LogView name={vm.name} status={status} toast={props.toast} />}
       </div>
     </main>
   )
