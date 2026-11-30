@@ -12,7 +12,7 @@ import { importIso, listIsos, watchFolder } from './isos'
 import { detectAccel, findQemu, qemuVersion, type DataPaths } from './paths'
 import { Profiles } from './profiles'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from './settings'
-import { deleteConfig, freeDiskPath, listConfigs, logFile, saveConfig } from './store'
+import { deleteConfig, deleteLog, freeDiskPath, listConfigs, logFile, moveLog, saveConfig } from './store'
 import { UsageSampler } from './usage'
 import { QUICKSAVE, VmRunner, isPortFree } from './vmRunner'
 
@@ -115,6 +115,14 @@ export function registerIpc(ctx: IpcContext): Backend {
         // the config is already saved, a stuck screenshot folder shouldn't make that look failed
         console.warn(`could not move the profiles of ${previousName}:`, e)
       }
+      // QEMU holds the log open while the VM runs, the next start writes a fresh one anyway
+      if (runner.state(previousName).status === 'off') {
+        try {
+          moveLog(paths.logs, previousName, saved.name)
+        } catch (e) {
+          console.warn(`could not move the log of ${previousName}:`, e)
+        }
+      }
     }
     return saved
   })
@@ -170,6 +178,12 @@ export function registerIpc(ctx: IpcContext): Backend {
     notBusy(name)
     if (runner.state(name).status !== 'off') throw new Error('Turn the VM off before deleting it')
     deleteConfig(paths, name) // the disk file is kept on purpose
+    try {
+      deleteLog(paths.logs, name)
+    } catch (e) {
+      // the VM is gone either way, a log another program has open shouldn't make Delete look failed
+      console.warn(`could not delete the log of ${name}:`, e)
+    }
   })
 
   const startVm = async (name: string, resume: boolean): Promise<StartResult> => {

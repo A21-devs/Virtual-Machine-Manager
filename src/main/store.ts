@@ -28,6 +28,25 @@ export function logFile(logsDir: string, vms: VmConfig[], name: string): string 
   return join(logsDir, `${cfg.name}.log`)
 }
 
+/**
+ * Moves a VM's QEMU log along with a rename, so the Log tab keeps showing it. A log already
+ * under the new name was left by a removed VM and gets replaced. Names that aren't valid VM
+ * names are ignored, they can't have a log and could point outside the logs folder.
+ */
+export function moveLog(logsDir: string, from: string, to: string): void {
+  if (validateVmName(from) || validateVmName(to) || from === to) return
+  const src = join(logsDir, `${from}.log`)
+  // renameSync replaces an existing target on Windows, and a case-only rename is the same file
+  if (existsSync(src)) renameSync(src, join(logsDir, `${to}.log`))
+}
+
+/** Deletes a removed VM's log, so a new VM given the same name doesn't show it */
+export function deleteLog(logsDir: string, name: string): void {
+  if (validateVmName(name)) return
+  const f = join(logsDir, `${name}.log`)
+  if (existsSync(f)) unlinkSync(f)
+}
+
 export function listConfigs(paths: DataPaths): VmConfig[] {
   return readdirSync(paths.vms)
     .filter((f) => f.toLowerCase().endsWith('.json'))
