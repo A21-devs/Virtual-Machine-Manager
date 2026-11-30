@@ -87,7 +87,12 @@ export function installMockApi(): void {
     discardSaveState: async (name) => void saved.delete(name),
     profiles: async (name) => [...(profiles[name] ?? [])],
     takeProfile: async (name, label, note) => {
-      if (!running(name)) throw new Error('Power the VM on to save a profile of it')
+      if (!running(name)) {
+        const p: Profile = { tag: `p${Date.now().toString(36)}`, label: label.trim(), note: note.trim(), created: Date.now(), kind: 'disk', hasShot: false }
+        profiles[name] = [p, ...(profiles[name] ?? [])]
+        return p
+      }
+      if (states[name]?.status === 'starting') throw new Error(`${name} is still starting. Try again once it is up.`)
       if (states[name]?.status !== 'running') throw new Error('Resume the VM first, a paused guest cannot save itself')
       if (!agentReady.has(name)) {
         agentReady.add(name)

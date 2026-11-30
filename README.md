@@ -33,6 +33,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 - **Save state:** close a VM and pick up where you left off next time you power it on
 - **Profiles:** save named points in time for a VM ("tools set up", "clean install") with a screenshot and a note, then **Launch** any of them later to go straight back to that moment
 - A profile keeps everything that was open in the guest. It's taken while the VM runs, and works for Debian/Ubuntu-based Linux guests today
+- A profile of a VM that's off keeps just the disk. It works with any guest and launches with a fresh boot from that point
 
 **Set them up**
 - **New VM wizard:** pick the installer ISO, the OS type and a name. The type is guessed from the ISO's file name (Kali, Parrot, Mint, Ubuntu, Debian, Windows 10 and 11) and fills in sensible CPU, RAM, disk, firmware and disk controller ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Your-first-VM))
