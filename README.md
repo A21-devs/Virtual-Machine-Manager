@@ -60,7 +60,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 
 - Windows 10 or 11, 64-bit
 - **Windows Hypervisor Platform** turned on: Start → "Turn Windows features on or off" → tick *Windows Hypervisor Platform* → restart. Without it VMs still run, just much slower.
-- [QEMU for Windows](https://qemu.weilnetz.de/w64/) installed in `C:\Program Files\qemu` (the installer's default), or its files copied into `%USERPROFILE%\VMs\qemu`. Anywhere else works too if you pick it in Settings
+- [QEMU for Windows](https://qemu.weilnetz.de/w64/) installed in `C:\Program Files\qemu` (the installer's default), or its files copied into `%USERPROFILE%\VMs\qemu`. A QEMU on PATH (scoop, MSYS2) is found too, and anywhere else works if you pick it in Settings
 
 ## Install
 
