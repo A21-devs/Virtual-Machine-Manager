@@ -5,6 +5,7 @@ export default function StatusBar({ host, running }: { host: HostInfo | null; ru
   if (!host) return <footer className="statusbar">Checking host…</footer>
   return (
     <footer className="statusbar">
+      <span title="Virtual Machine Manager version, include it in bug reports">v{host.appVersion}</span>
       {host.qemuPath ? (
         <span>QEMU {host.qemuVersion ?? ''}</span>
       ) : (
