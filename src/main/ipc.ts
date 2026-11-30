@@ -1,7 +1,7 @@
 ﻿import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
 import type { AppSettings, AutostartIssue, DiskInfo, HostInfo, PowerAction, Profile, SaveStateResult, StartResult } from '@shared/ipc'
 import { agentHibernate } from './agent'
@@ -12,7 +12,7 @@ import { importIso, listIsos, watchFolder } from './isos'
 import { detectAccel, findQemu, qemuVersion, type DataPaths } from './paths'
 import { Profiles } from './profiles'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from './settings'
-import { deleteConfig, freeDiskPath, listConfigs, saveConfig } from './store'
+import { deleteConfig, freeDiskPath, listConfigs, logFile, saveConfig } from './store'
 import { UsageSampler } from './usage'
 import { QUICKSAVE, VmRunner, isPortFree } from './vmRunner'
 
@@ -272,10 +272,11 @@ export function registerIpc(ctx: IpcContext): Backend {
     typeof port === 'number' && validPort(port) ? isPortFree(port, proto === 'udp' ? 'udp' : 'tcp') : false
   )
   ipcMain.handle('openDataFolder', () => shell.openPath(paths.root))
-  ipcMain.handle('openLog', (_e, name: string) => shell.openPath(join(paths.logs, `${name}.log`)))
+  ipcMain.handle('openLog', (_e, name: string) => shell.openPath(logFile(paths.logs, listConfigs(paths), name)))
   ipcMain.handle('readLog', (_e, name: string) => {
     try {
-      const text = readFileSync(join(paths.logs, `${name}.log`), 'utf8')
+      // an unknown name (VM just removed or renamed) reads as an empty log, like a VM that never ran
+      const text = readFileSync(logFile(paths.logs, listConfigs(paths), name), 'utf8')
       return text.length > 200_000 ? text.slice(-200_000) : text // only the tail of huge logs
     } catch {
       return ''
