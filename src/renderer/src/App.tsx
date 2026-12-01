@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { VmConfig } from '@shared/config'
-import type { HostInfo, PowerAction, VmRuntimeState, VmStatus, VmUsage } from '@shared/ipc'
+import type { HostInfo, PowerAction, ProfileWork, VmRuntimeState, VmStatus, VmUsage } from '@shared/ipc'
 import Sidebar from './components/Sidebar'
 import Toolbar from './components/Toolbar'
 import VmDetail from './components/VmDetail'
@@ -12,7 +12,7 @@ import Modal from './components/Modal'
 import CloneDialog from './components/CloneDialog'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
-import { errText, fileName, filterVms, isTyping } from './util'
+import { errText, fileName, filterVms, isTyping, workLabel } from './util'
 
 const HISTORY = 60 // usage samples kept per VM, 2 s apart = two minutes
 
@@ -28,6 +28,8 @@ export default function App() {
   const [unsaved, setUnsaved] = useState(false)
   // VMs that are hibernating: still running for a few seconds, but saving again would fail
   const [hibernating, setHibernating] = useState<Set<string>>(new Set())
+  // profile saves, launches and deletes, also the ones the Profiles tab of another VM started
+  const [profileWork, setProfileWork] = useState<Record<string, ProfileWork>>({})
   const [setupFor, setSetupFor] = useState<{ vm: VmConfig; reason: string } | null>(null)
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0) // dragenter/dragleave fire for every child, count them
@@ -53,6 +55,10 @@ export default function App() {
       if (s.status === 'off') setUsage(({ [s.name]: _gone, ...rest }) => rest)
       if (s.status === 'off') setHibernating((cur) => (cur.has(s.name) ? new Set([...cur].filter((n) => n !== s.name)) : cur))
     })
+    window.vmm.profileWork().then(setProfileWork)
+    const offWork = window.vmm.onProfileWork(({ name, work }) =>
+      setProfileWork(({ [name]: _done, ...rest }) => (work ? { ...rest, [name]: work } : rest))
+    )
     const offCrash = window.vmm.onCrash((c) => toasts.push('error', `${c.name} failed to start`, c.message))
     // an ISO was added to or removed from the ISOs folder
     const offUsage = window.vmm.onUsage((u) =>
@@ -76,6 +82,7 @@ export default function App() {
       .catch((e) => toasts.push('error', 'Auto-start failed', errText(e)))
     return () => {
       offState()
+      offWork()
       offCrash()
       offHost()
       offUsage()
@@ -85,6 +92,7 @@ export default function App() {
 
   const current = useMemo(() => vms.find((v) => v.name === selected) ?? null, [vms, selected])
   const status: VmStatus = current ? states[current.name] ?? 'off' : 'off'
+  const work = current && profileWork[current.name] ? workLabel[profileWork[current.name]] : null
   const latestUsage = useMemo(() => Object.fromEntries(Object.entries(usage).map(([n, h]) => [n, h[h.length - 1]])), [usage])
 
   const guard = async (fn: () => Promise<unknown>, failTitle: string) => {
@@ -196,8 +204,10 @@ export default function App() {
 
   // ---- keyboard shortcuts ----
   // the listener is added once and reads the latest values from here
-  const keys = useRef({ current, status, busy, vms, query, onStart, onDelete, onNew })
-  keys.current = { current, status, busy, vms, query, onStart, onDelete, onNew }
+  // a profile operation refuses Power on, Resume and Delete just like busy
+  const held = busy || work !== null
+  const keys = useRef({ current, status, busy: held, vms, query, onStart, onDelete, onNew })
+  keys.current = { current, status, busy: held, vms, query, onStart, onDelete, onNew }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // dialogs have their own keys (Esc, Enter in forms), and nothing behind them should react
@@ -296,6 +306,7 @@ export default function App() {
         onSettings={() => setSettingsOpen(true)}
         saving={Boolean(current && hibernating.has(current.name))}
         saveHint={saveHint}
+        work={work}
       />
       <div className="layout">
         <Sidebar
@@ -315,6 +326,7 @@ export default function App() {
             vm={current}
             isDraft={false}
             status={status}
+            work={work}
             host={host}
             usage={usage[current.name] ?? []}
             onSave={onSave}

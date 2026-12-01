@@ -21,6 +21,8 @@ interface Props {
   onSave: (cfg: VmConfig, previousName?: string) => void
   onCancelDraft: () => void
   onDelete: (name: string) => void
+  /** a profile operation running on this VM, shown instead of the status */
+  work: string | null
   onDirtyChange: (dirty: boolean) => void
   toast: PushToast
   onNeedsSetup: (reason: string) => void
@@ -37,7 +39,7 @@ const TABS: { id: Tab; label: string }[] = [
 ]
 
 export default function VmDetail(props: Props) {
-  const { vm, isDraft, status, host, onSave, onCancelDraft, onDelete, onDirtyChange } = props
+  const { vm, isDraft, status, work, host, onSave, onCancelDraft, onDelete, onDirtyChange } = props
   const [tab, setTab] = useState<Tab>(isDraft ? 'hardware' : 'summary')
   const [form, setForm] = useState<VmConfig>(vm)
   useEffect(() => setForm(vm), [vm])
@@ -75,7 +77,9 @@ export default function VmDetail(props: Props) {
         <OsMark os={form.os} large />
         <div className="detail-title">
           <h1>{form.name || 'Untitled'}</h1>
-          <span className={`state-text ${status}`}>{isDraft ? 'Not created yet' : statusLabel[status]}</span>
+          <span className={`state-text ${status}`} role="status">
+            {isDraft ? 'Not created yet' : work ?? statusLabel[status]}
+          </span>
         </div>
       </div>
 

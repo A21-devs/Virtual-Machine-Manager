@@ -1,7 +1,7 @@
 ﻿// Fake backend so the UI can run in a normal browser (npm run dev:web).
 // Handy for working on layout without booting real VMs.
 import { defaultConfig, type VmConfig } from '@shared/config'
-import type { AppSettings, Profile, VmmApi, VmRuntimeState, VmUsage } from '@shared/ipc'
+import type { AppSettings, Profile, ProfileWork, VmmApi, VmRuntimeState, VmUsage } from '@shared/ipc'
 
 // a gray "desktop" so the preview and profile thumbnails have something to show
 function fakeScreen(label: string): string {
@@ -35,7 +35,13 @@ export function installMockApi(): void {
   // the first live save of each VM pretends the guest agent is missing, so the setup dialog can be tried
   const agentReady = new Set<string>()
   // VMs in the middle of a live profile save, the toolbar is refused like the real backend does
-  const profileBusy = new Set<string>()
+  const profileBusy = new Map<string, ProfileWork>()
+  const workListeners = new Set<(w: { name: string; work: ProfileWork | null }) => void>()
+  const setWork = (name: string, work: ProfileWork | null) => {
+    if (work) profileBusy.set(name, work)
+    else profileBusy.delete(name)
+    workListeners.forEach((cb) => cb({ name, work }))
+  }
   const notBusy = (name: string) => {
     if (profileBusy.has(name)) throw new Error(`${name} is busy with a profile. Wait for it to finish.`)
   }
@@ -85,6 +91,7 @@ export function installMockApi(): void {
       if (action === 'kill' || action === 'shutdown') later(400, () => emit({ name, status: 'off', pid: null, startedAt: null }))
     },
     states: async () => Object.values(states),
+    profileWork: async () => Object.fromEntries(profileBusy),
     saveState: async (name) => {
       notBusy(name)
       // the mock pretends to be WHPX: the guest hibernates and powers off by itself
@@ -106,8 +113,9 @@ export function installMockApi(): void {
         agentReady.add(name)
         throw new Error('needs-guest-setup: The guest agent is not answering.')
       }
-      profileBusy.add(name)
-      await new Promise((r) => setTimeout(r, 1500)).finally(() => profileBusy.delete(name))
+      // long enough to look at the toolbar while it runs
+      setWork(name, 'saving')
+      await new Promise((r) => setTimeout(r, 4000)).finally(() => setWork(name, null))
       const p: Profile = { tag: `p${Date.now().toString(36)}`, label: label.trim(), note: note.trim(), created: Date.now(), kind: 'session', hasShot: true }
       profiles[name] = [p, ...(profiles[name] ?? [])]
       return p
@@ -189,6 +197,10 @@ export function installMockApi(): void {
       return () => stateListeners.delete(cb)
     },
     onCrash: () => () => undefined,
+    onProfileWork: (cb) => {
+      workListeners.add(cb)
+      return () => workListeners.delete(cb)
+    },
     onUsage: (cb) => {
       // made-up numbers that wobble a bit, so the UI has something to draw
       const t = setInterval(() => {

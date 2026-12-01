@@ -26,6 +26,13 @@ export const statusLabel = {
   paused: 'Paused'
 } as const
 
+/** shown instead of the status while a profile operation runs */
+export const workLabel = {
+  saving: 'Saving profile',
+  launching: 'Launching profile',
+  removing: 'Deleting profile'
+} as const
+
 export const when = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
