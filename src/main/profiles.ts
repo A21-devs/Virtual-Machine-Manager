@@ -147,12 +147,18 @@ export class Profiles {
       throw new Error(`needs-guest-setup: ${e instanceof Error ? e.message : String(e)}`)
     }
     this.runner.markExpectedExit(cfg.name)
-    const closed = await this.runner.waitForExit(cfg.name, HIBERNATE_TIMEOUT_MS)
-    if (!closed) {
+    const how = await this.runner.waitForPowerOff(cfg.name, HIBERNATE_TIMEOUT_MS)
+    if (how === 'timeout') {
       // still running, so a later crash should be reported again, and there's no profile for the screenshot
       this.runner.markExpectedExit(cfg.name, false)
       rmSync(this.shotFile(cfg.name, tag), { force: true })
       throw new Error(`${cfg.name} did not finish saving within 5 minutes. Check its window.`)
+    }
+    if (how !== 'guest') {
+      // Force off or QEMU's window was closed mid-hibernate. The disk holds a half-written
+      // image the guest throws away on its next boot, so a snapshot of it would resume nothing.
+      rmSync(this.shotFile(cfg.name, tag), { force: true })
+      throw new Error(`${cfg.name} was turned off before the guest finished saving, so no profile was made.`)
     }
 
     await this.runner.img().snapshotCreate(cfg.diskPath, tag)
