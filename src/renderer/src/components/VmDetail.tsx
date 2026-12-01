@@ -49,8 +49,10 @@ export default function VmDetail(props: Props) {
   const diskError =
     !Number.isInteger(form.diskSizeGB) || form.diskSizeGB < 5 || form.diskSizeGB > 16384 ? 'Pick a whole number from 5 to 16384 GB' : null
   const forwardsInvalid = form.forwards.some((_f, i) => forwardError(form.forwards, i) !== null)
+  // a profile operation can run while the VM is off (a disk-only save, a launch rolling back), save and delete wait for it
+  const locked = status !== 'off' || work !== null
   // same rule as the Save button on the Hardware tab
-  const canSave = dirty && !nameError && !diskError && !forwardsInvalid && status === 'off'
+  const canSave = dirty && !nameError && !diskError && !forwardsInvalid && !locked
 
   // Ctrl+S saves the hardware form from any tab
   const save = useRef(() => {})
@@ -106,7 +108,8 @@ export default function VmDetail(props: Props) {
             form={form}
             setForm={setForm}
             host={host}
-            locked={status !== 'off'}
+            locked={locked}
+            lockNotice={work ? `${work}. Wait for it to finish.` : 'Power off the VM to change its hardware.'}
             isDraft={isDraft}
             dirty={dirty}
             nameError={nameError}

@@ -11,6 +11,8 @@ interface Props {
   setForm: Dispatch<SetStateAction<VmConfig>>
   host: HostInfo | null
   locked: boolean
+  /** why the form is locked */
+  lockNotice: string
   isDraft: boolean
   dirty: boolean
   nameError: string | null
@@ -28,14 +30,14 @@ interface Props {
 }
 
 export default function Hardware(props: Props) {
-  const { form, setForm, host, locked, isDraft, dirty, nameError, diskError, forwardsInvalid, onSave, onRevert, onDelete } = props
+  const { form, setForm, host, locked, lockNotice, isDraft, dirty, nameError, diskError, forwardsInvalid, onSave, onRevert, onDelete } = props
   const set = <K extends keyof VmConfig>(k: K, v: VmConfig[K]) => setForm((f) => ({ ...f, [k]: v }))
   const maxRam = host ? Math.max(1024, Math.floor((host.totalRamMB - 2048) / 512) * 512) : 32768
   const maxCpu = host?.cpuCount ?? 16
 
   return (
     <div className="hardware">
-      {locked && <div className="notice">Power off the VM to change its hardware.</div>}
+      {locked && <div className="notice">{lockNotice}</div>}
       <fieldset disabled={locked}>
         <Group title="General">
           <Row label="Name" error={nameError}>
