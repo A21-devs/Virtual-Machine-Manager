@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '@shared/config'
-import { importIso, listIsos, watchFolder } from '../src/main/isos'
+import { importIso, listIsos, removePartFiles, watchFolder } from '../src/main/isos'
 
 let dir: string
 beforeEach(() => {
@@ -164,5 +164,20 @@ describe('importIso while a copy is running', () => {
     expect(a).toBe(join(isos, 'win.iso'))
     expect(b).toBe(join(isos, 'win (2).iso'))
     expect(readFileSync(b, 'utf8')).toBe('small')
+  })
+})
+
+describe('removePartFiles', () => {
+  it('deletes unfinished copies and leaves everything else', () => {
+    writeFileSync(join(dir, 'kali.iso'), 'iso')
+    writeFileSync(join(dir, 'kali (2).iso.part'), 'half')
+    writeFileSync(join(dir, 'BIG.ISO.PART'), 'half')
+    writeFileSync(join(dir, 'notes.part'), 'mine')
+    expect(removePartFiles(dir).sort()).toEqual(['BIG.ISO.PART', 'kali (2).iso.part'])
+    expect(readdirSync(dir).sort()).toEqual(['kali.iso', 'notes.part'])
+  })
+
+  it('copes with a missing folder', () => {
+    expect(removePartFiles(join(dir, 'nope'))).toEqual([])
   })
 })

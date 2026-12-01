@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync, watch } from 'node:fs'
+import { existsSync, readdirSync, rmSync, statSync, watch } from 'node:fs'
 import { copyFile, rename, rm } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { VmConfig } from '@shared/config'
@@ -56,6 +56,29 @@ async function copyInto(src: string, target: string): Promise<string> {
     throw e
   }
   return target
+}
+
+/**
+ * Deletes .iso.part files left in the ISOs folder by a copy the app didn't finish (closed or
+ * crashed mid-copy). Only safe while no copy can be running, so call it once at startup.
+ * Returns the names it removed. A file that can't be deleted is skipped and tried next time.
+ */
+export function removePartFiles(isosDir: string): string[] {
+  let names: string[]
+  try {
+    names = readdirSync(isosDir)
+  } catch {
+    return [] // folder missing
+  }
+  return names.filter((f) => {
+    if (!f.toLowerCase().endsWith('.iso.part')) return false
+    try {
+      rmSync(join(isosDir, f))
+      return true
+    } catch {
+      return false
+    }
+  })
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase() // Windows paths
