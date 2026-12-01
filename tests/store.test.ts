@@ -114,6 +114,17 @@ describe('saveConfig renames and deleteConfig', () => {
     expect(readdirSync(paths.vms).sort()).toEqual(['Kali.json', 'Parrot.json'])
   })
 
+  it('refuses a new VM whose name is taken, ignoring case', () => {
+    const paths = setup()
+    saveConfig(paths, { ...defaultConfig('Kali', paths.disks), ramMB: 4096 })
+    expect(() => saveConfig(paths, { ...defaultConfig('kali', paths.disks), ramMB: 1024 })).toThrow(/A VM called "kali" already exists/)
+    expect(() => saveConfig(paths, defaultConfig('Kali', paths.disks))).toThrow(/already exists/)
+    expect(listConfigs(paths).map((c) => [c.name, c.ramMB])).toEqual([['Kali', 4096]])
+    // saving the VM itself (previousName = its own name) still works
+    saveConfig(paths, { ...defaultConfig('Kali', paths.disks), ramMB: 2048 }, 'Kali')
+    expect(listConfigs(paths)[0].ramMB).toBe(2048)
+  })
+
   it('renames to the same name in different case without losing the config', () => {
     const paths = setup()
     saveConfig(paths, { ...defaultConfig('kali', paths.disks), ramMB: 2048 })

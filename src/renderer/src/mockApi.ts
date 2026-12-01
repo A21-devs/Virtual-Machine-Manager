@@ -65,6 +65,7 @@ export function installMockApi(): void {
     list: async () => [...vms],
     newConfig: async (name) => defaultConfig(name?.trim() || `New VM ${vms.length + 1}`, disks),
     save: async (cfg, prev) => {
+      if (!prev && vms.some((v) => v.name.toLowerCase() === cfg.name.toLowerCase())) throw new Error(`A VM called "${cfg.name}" already exists`)
       if (prev && prev !== cfg.name && profiles[prev]) {
         profiles[cfg.name] = profiles[prev]
         delete profiles[prev]
