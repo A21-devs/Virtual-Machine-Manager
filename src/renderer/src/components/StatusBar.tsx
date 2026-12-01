@@ -19,8 +19,8 @@ export default function StatusBar({ host, running }: { host: HostInfo | null; ru
       </span>
       <span>{running} running</span>
       <span className="spacer" />
-      <button className="sb-link" onClick={() => window.vmm.openDataFolder()} title={host.dataRoot}>
-        <FolderOpen size={13} /> {host.dataRoot}
+      <button className="sb-link" onClick={() => window.vmm.openDataFolder()} title={host.dataRoot} aria-label={`Open data folder ${host.dataRoot}`}>
+        <FolderOpen size={13} aria-hidden /> <span className="sb-path">{host.dataRoot}</span>
       </button>
     </footer>
   )
