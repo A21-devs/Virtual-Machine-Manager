@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '@shared/config'
-import { importIso, listIsos, watchFolder } from '../src/main/isos'
+import { COPY_SUFFIX, importIso, listIsos, removeUnfinishedCopies, watchFolder } from '../src/main/isos'
 
 let dir: string
 beforeEach(() => {
@@ -110,7 +110,7 @@ describe('importIso', () => {
     expect(readdirSync(isos)).toEqual([])
   })
 
-  it('copies into the ISOs folder without leaving a .part file', async () => {
+  it('copies into the ISOs folder without leaving a temp file', async () => {
     const file = join(src, 'debian.iso')
     writeFileSync(file, 'abc')
     const out = await importIso(file, isos, 'copy')
@@ -164,5 +164,22 @@ describe('importIso while a copy is running', () => {
     expect(a).toBe(join(isos, 'win.iso'))
     expect(b).toBe(join(isos, 'win (2).iso'))
     expect(readFileSync(b, 'utf8')).toBe('small')
+  })
+})
+
+describe('removeUnfinishedCopies', () => {
+  it('deletes our unfinished copies and leaves everything else', () => {
+    writeFileSync(join(dir, 'kali.iso'), 'iso')
+    writeFileSync(join(dir, `kali (2).iso${COPY_SUFFIX}`), 'half')
+    writeFileSync(join(dir, `BIG.ISO${COPY_SUFFIX.toUpperCase()}`), 'half')
+    // Firefox writes its downloads like this, one may be in progress right now
+    writeFileSync(join(dir, 'debian.iso.part'), 'downloading')
+    writeFileSync(join(dir, 'notes.vmm-copy'), 'not an iso')
+    expect(removeUnfinishedCopies(dir).sort()).toEqual([`BIG.ISO${COPY_SUFFIX.toUpperCase()}`, `kali (2).iso${COPY_SUFFIX}`])
+    expect(readdirSync(dir).sort()).toEqual(['debian.iso.part', 'kali.iso', 'notes.vmm-copy'])
+  })
+
+  it('copes with a missing folder', () => {
+    expect(removeUnfinishedCopies(join(dir, 'nope'))).toEqual([])
   })
 })

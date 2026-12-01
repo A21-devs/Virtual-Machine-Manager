@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync, watch } from 'node:fs'
+import { existsSync, readdirSync, rmSync, statSync, watch } from 'node:fs'
 import { copyFile, rename, rm } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { VmConfig } from '@shared/config'
@@ -42,12 +42,18 @@ export async function importIso(src: string, isosDir: string, mode: 'copy' | 're
   return done
 }
 
+/**
+ * Suffix of a copy in progress. Not .part: Firefox downloads to <name>.iso.part, and the
+ * startup cleanup must never touch a download another program is writing.
+ */
+export const COPY_SUFFIX = '.vmm-copy'
+
 /** copies running right now, by lowercased target path */
 const copying = new Map<string, { src: string; done: Promise<string> }>()
 
 async function copyInto(src: string, target: string): Promise<string> {
   // copy under a name the ISO list ignores, so a half-copied file never shows up as bootable
-  const part = `${target}.part`
+  const part = `${target}${COPY_SUFFIX}`
   try {
     await copyFile(src, part)
     await rename(part, target)
@@ -56,6 +62,29 @@ async function copyInto(src: string, target: string): Promise<string> {
     throw e
   }
   return target
+}
+
+/**
+ * Deletes the files a copy the app didn't finish (closed or crashed mid-copy) left in the
+ * ISOs folder. Only ones with our own suffix, so other programs' downloads are safe. Only safe while no copy can be running, so call it once at startup.
+ * Returns the names it removed. A file that can't be deleted is skipped and tried next time.
+ */
+export function removeUnfinishedCopies(isosDir: string): string[] {
+  let names: string[]
+  try {
+    names = readdirSync(isosDir)
+  } catch {
+    return [] // folder missing
+  }
+  return names.filter((f) => {
+    if (!f.toLowerCase().endsWith(`.iso${COPY_SUFFIX}`)) return false
+    try {
+      rmSync(join(isosDir, f))
+      return true
+    } catch {
+      return false
+    }
+  })
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase() // Windows paths
