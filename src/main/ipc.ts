@@ -8,7 +8,7 @@ import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, resizeDisk } from './disks'
 import { runAutostart } from './autostart'
 import { GuestSetupServer } from './guestSetup'
-import { importIso, listIsos, removePartFiles, watchFolder } from './isos'
+import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
 import { detectAccel, findQemu, qemuVersion, type DataPaths } from './paths'
 import { Profiles } from './profiles'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from './settings'
@@ -52,7 +52,7 @@ export function registerIpc(ctx: IpcContext): Backend {
 
   // a copy the app was closed in the middle of. Nothing copies yet, the single instance lock
   // keeps a second copy of the app from doing it either
-  const leftovers = removePartFiles(paths.isos)
+  const leftovers = removeUnfinishedCopies(paths.isos)
   if (leftovers.length) console.log(`removed unfinished ISO copies: ${leftovers.join(', ')}`)
 
   // new or removed ISOs show up without restarting the app

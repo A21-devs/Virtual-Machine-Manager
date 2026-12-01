@@ -42,12 +42,18 @@ export async function importIso(src: string, isosDir: string, mode: 'copy' | 're
   return done
 }
 
+/**
+ * Suffix of a copy in progress. Not .part: Firefox downloads to <name>.iso.part, and the
+ * startup cleanup must never touch a download another program is writing.
+ */
+export const COPY_SUFFIX = '.vmm-copy'
+
 /** copies running right now, by lowercased target path */
 const copying = new Map<string, { src: string; done: Promise<string> }>()
 
 async function copyInto(src: string, target: string): Promise<string> {
   // copy under a name the ISO list ignores, so a half-copied file never shows up as bootable
-  const part = `${target}.part`
+  const part = `${target}${COPY_SUFFIX}`
   try {
     await copyFile(src, part)
     await rename(part, target)
@@ -59,11 +65,11 @@ async function copyInto(src: string, target: string): Promise<string> {
 }
 
 /**
- * Deletes .iso.part files left in the ISOs folder by a copy the app didn't finish (closed or
- * crashed mid-copy). Only safe while no copy can be running, so call it once at startup.
+ * Deletes the files a copy the app didn't finish (closed or crashed mid-copy) left in the
+ * ISOs folder. Only ones with our own suffix, so other programs' downloads are safe. Only safe while no copy can be running, so call it once at startup.
  * Returns the names it removed. A file that can't be deleted is skipped and tried next time.
  */
-export function removePartFiles(isosDir: string): string[] {
+export function removeUnfinishedCopies(isosDir: string): string[] {
   let names: string[]
   try {
     names = readdirSync(isosDir)
@@ -71,7 +77,7 @@ export function removePartFiles(isosDir: string): string[] {
     return [] // folder missing
   }
   return names.filter((f) => {
-    if (!f.toLowerCase().endsWith('.iso.part')) return false
+    if (!f.toLowerCase().endsWith(`.iso${COPY_SUFFIX}`)) return false
     try {
       rmSync(join(isosDir, f))
       return true
