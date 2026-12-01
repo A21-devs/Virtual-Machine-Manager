@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { VmConfig } from '@shared/config'
-import type { Profile } from '@shared/ipc'
+import type { Profile, ProfileWork } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import { agentHibernate } from './agent'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
@@ -34,11 +34,13 @@ function cleanLabel(label: string): string {
 /** Profiles are internal qcow2 snapshots. Labels, notes and screenshots live next to them in profiles/<vm>/. */
 export class Profiles {
   /** VMs with a take/launch/remove in flight */
-  private busy = new Set<string>()
+  private busy = new Map<string, ProfileWork>()
 
   constructor(
     private readonly paths: DataPaths,
-    private readonly runner: VmRunner
+    private readonly runner: VmRunner,
+    /** told when a VM starts or finishes a profile operation, so the toolbar can show it */
+    private readonly onWork: (vm: string, work: ProfileWork | null) => void = () => undefined
   ) {}
 
   private dir(vm: string): string {
@@ -49,19 +51,26 @@ export class Profiles {
    * One profile operation per VM at a time. A take waits minutes for the guest to hibernate,
    * and a launch or a second take during that would kill it or ask it to hibernate twice.
    */
-  private async exclusive<T>(vm: string, fn: () => Promise<T>): Promise<T> {
+  private async exclusive<T>(vm: string, work: ProfileWork, fn: () => Promise<T>): Promise<T> {
     if (this.busy.has(vm)) throw new Error(`${vm} is still busy with another profile. Wait for it to finish.`)
-    this.busy.add(vm)
+    this.busy.set(vm, work)
+    this.onWork(vm, work)
     try {
       return await fn()
     } finally {
       this.busy.delete(vm)
+      this.onWork(vm, null)
     }
   }
 
   /** true while a take/launch/remove runs for this VM. The VM can be off in the middle of one. */
   isBusy(vm: string): boolean {
     return this.busy.has(vm)
+  }
+
+  /** every VM with a profile operation running, and which one */
+  work(): Record<string, ProfileWork> {
+    return Object.fromEntries(this.busy)
   }
 
   private shotFile(vm: string, tag: string): string {
@@ -107,7 +116,7 @@ export class Profiles {
    * off gets a disk-only snapshot, which is quick and needs nothing from the guest.
    */
   take(cfg: VmConfig, label: string, note: string): Promise<Profile> {
-    return this.exclusive(cfg.name, async () => {
+    return this.exclusive(cfg.name, 'saving', async () => {
       const clean = cleanLabel(label)
       const status = this.runner.state(cfg.name).status
       if (status === 'off') return this.takeDisk(cfg, clean, note.trim())
@@ -172,7 +181,7 @@ export class Profiles {
 
   /** Rolls back to the profile and boots it. A session profile resumes everything that was open. */
   launch(cfg: VmConfig, tag: string, force: boolean): Promise<void> {
-    return this.exclusive(cfg.name, () => this.launchNow(cfg, tag, force))
+    return this.exclusive(cfg.name, 'launching', () => this.launchNow(cfg, tag, force))
   }
 
   private async launchNow(cfg: VmConfig, tag: string, force: boolean): Promise<void> {
@@ -201,7 +210,7 @@ export class Profiles {
   }
 
   remove(cfg: VmConfig, tag: string): Promise<void> {
-    return this.exclusive(cfg.name, () => this.removeNow(cfg, tag))
+    return this.exclusive(cfg.name, 'removing', () => this.removeNow(cfg, tag))
   }
 
   private async removeNow(cfg: VmConfig, tag: string): Promise<void> {

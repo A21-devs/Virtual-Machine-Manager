@@ -28,7 +28,8 @@ function setup(how: ExitKind | 'timeout') {
     img: () => ({ snapshotCreate }),
     start: vi.fn(async () => undefined)
   }
-  return { cfg, paths, runner, snapshotCreate, profiles: new Profiles(paths, runner as unknown as VmRunner) }
+  const onWork = vi.fn()
+  return { cfg, paths, runner, snapshotCreate, onWork, profiles: new Profiles(paths, runner as unknown as VmRunner, onWork) }
 }
 
 describe('saving a session profile', () => {
@@ -55,5 +56,17 @@ describe('saving a session profile', () => {
     await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/did not finish saving/)
     expect(snapshotCreate).not.toHaveBeenCalled()
     expect(runner.markExpectedExit).toHaveBeenLastCalledWith(cfg.name, false)
+  })
+
+  it('reports the save as running until it ends, also when it fails', async () => {
+    const { cfg, profiles, onWork } = setup('host')
+    const take = profiles.take(cfg, 'work', '')
+    expect(profiles.work()).toEqual({ [cfg.name]: 'saving' })
+    await take.catch(() => undefined)
+    expect(onWork.mock.calls).toEqual([
+      [cfg.name, 'saving'],
+      [cfg.name, null]
+    ])
+    expect(profiles.work()).toEqual({})
   })
 })
