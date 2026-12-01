@@ -62,6 +62,12 @@ export function listConfigs(paths: DataPaths): VmConfig[] {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** a config file for this name is there already, ignoring case like Windows does */
+function taken(paths: DataPaths, name: string): boolean {
+  const file = `${name}.json`.toLowerCase()
+  return existsSync(paths.vms) && readdirSync(paths.vms).some((f) => f.toLowerCase() === file)
+}
+
 export function saveConfig(paths: DataPaths, cfg: VmConfig, previousName?: string): VmConfig {
   const err = validateVmName(cfg.name)
   if (err) throw new Error(err)
@@ -73,6 +79,10 @@ export function saveConfig(paths: DataPaths, cfg: VmConfig, previousName?: strin
   const caseOnly = renamed && previousName!.toLowerCase() === clean.name.toLowerCase()
   const target = configFile(paths, clean.name)
   if (renamed && !caseOnly && existsSync(target)) {
+    throw new Error(`A VM called "${clean.name}" already exists`)
+  }
+  // a new VM. On Windows kali.json is Kali.json, writing it would replace that VM's settings
+  if (!previousName && taken(paths, clean.name)) {
     throw new Error(`A VM called "${clean.name}" already exists`)
   }
   // write to a temp file first so a crash never leaves a half-written config
