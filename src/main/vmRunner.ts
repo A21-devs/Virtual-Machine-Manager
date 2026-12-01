@@ -23,10 +23,30 @@ interface Running {
   agentPort: number
   /** set when we asked QEMU to go away on purpose (save state), so it isn't reported as a crash */
   expectedExit: boolean
+  /** QEMU sent SHUTDOWN with guest: true, the guest powered itself off (or finished hibernating) */
+  guestPowerOff: boolean
 }
+
+/** How a VM's QEMU went away: the guest turned itself off, or anything else (quit, kill, crash). */
+export type ExitKind = 'guest' | 'host'
 
 /** Internal snapshot name used for the one-click save state. Profiles use other names. */
 export const QUICKSAVE = 'vmm-quicksave'
+
+/**
+ * Resolves once the QMP socket has closed, or after ms. QEMU sends its SHUTDOWN event just
+ * before it exits, and the process exit can be seen before that last line is read.
+ */
+function drained(qmp: QmpClient | null, ms = 500): Promise<void> {
+  if (!qmp?.connected) return Promise.resolve()
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms)
+    qmp.once('close', () => {
+      clearTimeout(t)
+      resolve()
+    })
+  })
+}
 
 const NO_QEMU = "QEMU was not found. Install it or put it in the data folder's qemu\\ directory."
 
@@ -80,6 +100,8 @@ export function isPortFree(port: number, proto: 'tcp' | 'udp' = 'tcp'): Promise<
 
 export class VmRunner extends EventEmitter {
   private running = new Map<string, Running>()
+  /** how each VM's latest run ended, settles when its QEMU exits */
+  private exits = new Map<string, Promise<ExitKind>>()
 
   constructor(
     private readonly paths: DataPaths,
@@ -170,23 +192,31 @@ export class VmRunner extends EventEmitter {
     proc.stdout?.pipe(log, { end: false })
     proc.stderr?.pipe(log, { end: false })
 
-    const entry: Running = { proc, qmp: null, qmpError: null, status: 'starting', startedAt: Date.now(), accel, agentPort, expectedExit: false }
+    const entry: Running = { proc, qmp: null, qmpError: null, status: 'starting', startedAt: Date.now(), accel, agentPort, expectedExit: false, guestPowerOff: false }
     this.running.set(cfg.name, entry)
     this.setStatus(cfg.name, 'starting')
 
     let stderr = ''
     proc.stderr?.on('data', (d: Buffer) => (stderr += d.toString()))
 
-    proc.once('exit', (code) => {
-      entry.qmp?.close()
-      this.running.delete(cfg.name)
-      log.end()
-      this.setStatus(cfg.name, 'off')
-      // died during boot = config problem, tell the UI why
-      if (!entry.expectedExit && Date.now() - entry.startedAt < 3000 && code !== 0) {
-        this.emit('crash', { name: cfg.name, message: bootFailure(stderr, code, cfg.sound) })
-      }
-    })
+    this.exits.set(
+      cfg.name,
+      new Promise<ExitKind>((resolve) => {
+        proc.once('exit', (code) => {
+          this.running.delete(cfg.name)
+          log.end()
+          this.setStatus(cfg.name, 'off')
+          // died during boot = config problem, tell the UI why
+          if (!entry.expectedExit && Date.now() - entry.startedAt < 3000 && code !== 0) {
+            this.emit('crash', { name: cfg.name, message: bootFailure(stderr, code, cfg.sound) })
+          }
+          void drained(entry.qmp).then(() => {
+            entry.qmp?.close()
+            resolve(entry.guestPowerOff ? 'guest' : 'host')
+          })
+        })
+      })
+    )
 
     // give QEMU more CPU time than background apps, this helps a lot with input lag
     if (proc.pid) {
@@ -201,9 +231,11 @@ export class VmRunner extends EventEmitter {
       const qmp = new QmpClient(qmpPort)
       await qmp.connect()
       entry.qmp = qmp
-      qmp.on('event', (ev: string) => {
+      qmp.on('event', (ev: string, data?: { guest?: boolean }) => {
         if (ev === 'STOP') this.setStatus(cfg.name, 'paused')
         if (ev === 'RESUME') this.setStatus(cfg.name, 'running')
+        // quit, Force off and closing QEMU's window all send guest: false
+        if (ev === 'SHUTDOWN' && data?.guest === true) entry.guestPowerOff = true
       })
       // -loadvm can leave the VM stopped, so ask QEMU instead of assuming
       const st = await qmp.execute<{ running: boolean }>('query-status').catch(() => ({ running: true }))
@@ -258,6 +290,23 @@ export class VmRunner extends EventEmitter {
         resolve(true)
       })
     })
+  }
+
+  /**
+   * Waits for the VM to go away and says how: 'guest' when the guest powered itself off,
+   * 'host' for Force off, closing QEMU's window or a crash, 'timeout' if it's still up.
+   * Covers the latest start, so it also answers if the VM went off just before the call.
+   */
+  async waitForPowerOff(name: string, timeoutMs: number): Promise<ExitKind | 'timeout'> {
+    const exited = this.exits.get(name)
+    if (!exited) return 'host'
+    let t: NodeJS.Timeout | undefined
+    const timeout = new Promise<'timeout'>((resolve) => (t = setTimeout(() => resolve('timeout'), timeoutMs)))
+    try {
+      return await Promise.race([exited, timeout])
+    } finally {
+      clearTimeout(t)
+    }
   }
 
   /** PNG of the current screen. QEMU writes the file itself, so the path has to be absolute. */

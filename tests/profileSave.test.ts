@@ -1,0 +1,59 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defaultConfig } from '@shared/config'
+import { dataPaths } from '../src/main/paths'
+import { Profiles } from '../src/main/profiles'
+import type { ExitKind, VmRunner } from '../src/main/vmRunner'
+
+// the guest "agrees" to hibernate, how QEMU then goes away is up to each test
+vi.mock('../src/main/agent', () => ({ agentHibernate: vi.fn(async () => undefined) }))
+
+let root = ''
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+function setup(how: ExitKind | 'timeout') {
+  root = mkdtempSync(join(tmpdir(), 'vmm-prof-save-'))
+  const paths = dataPaths(root)
+  const cfg = defaultConfig('save vm', paths.disks)
+  writeFileSync(cfg.diskPath, '')
+  const snapshotCreate = vi.fn(async () => undefined)
+  const runner = {
+    state: () => ({ name: cfg.name, status: 'running' }),
+    screendump: async (_n: string, file: string) => writeFileSync(file, 'png'),
+    agentPortOf: () => 1,
+    markExpectedExit: vi.fn(),
+    waitForPowerOff: vi.fn(async () => how),
+    img: () => ({ snapshotCreate }),
+    start: vi.fn(async () => undefined)
+  }
+  return { cfg, paths, runner, snapshotCreate, profiles: new Profiles(paths, runner as unknown as VmRunner) }
+}
+
+describe('saving a session profile', () => {
+  it('snapshots and restarts once the guest has powered itself off', async () => {
+    const { cfg, profiles, runner, snapshotCreate } = setup('guest')
+    const p = await profiles.take(cfg, 'work', '')
+    expect(p).toMatchObject({ label: 'work', kind: 'session', hasShot: true })
+    expect(snapshotCreate).toHaveBeenCalledWith(cfg.diskPath, p.tag)
+    expect(runner.start).toHaveBeenCalled()
+  })
+
+  it('makes no profile when the VM is forced off mid-save', async () => {
+    const { cfg, paths, profiles, runner, snapshotCreate } = setup('host')
+    await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/turned off before the guest finished saving/)
+    expect(snapshotCreate).not.toHaveBeenCalled()
+    // left off: booting it would just start fresh, the user decides
+    expect(runner.start).not.toHaveBeenCalled()
+    expect(existsSync(join(paths.profiles, cfg.name, 'profiles.json'))).toBe(false)
+    expect(profiles.isBusy(cfg.name)).toBe(false)
+  })
+
+  it('gives up and keeps the VM running when the guest never powers off', async () => {
+    const { cfg, profiles, runner, snapshotCreate } = setup('timeout')
+    await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/did not finish saving/)
+    expect(snapshotCreate).not.toHaveBeenCalled()
+    expect(runner.markExpectedExit).toHaveBeenLastCalledWith(cfg.name, false)
+  })
+})

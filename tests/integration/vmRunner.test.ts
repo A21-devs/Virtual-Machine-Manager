@@ -71,9 +71,13 @@ describe.skipIf(!qemu)('VmRunner with real QEMU', () => {
     await runner.resume(cfg.name)
     await waitFor(runner, cfg.name, 'running')
 
+    const how = runner.waitForPowerOff(cfg.name, 10_000)
     runner.kill(cfg.name)
     await waitFor(runner, cfg.name, 'off')
     expect(runner.runningNames()).toEqual([])
+    // QMP quit is a host request, not the guest turning itself off
+    expect(await how).toBe('host')
+    expect(await runner.waitForPowerOff(cfg.name, 1000)).toBe('host')
   })
 
   it('takes a PNG of the screen for the live preview, and null once it is off', async () => {

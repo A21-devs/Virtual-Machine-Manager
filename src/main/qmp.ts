@@ -110,6 +110,11 @@ export class QmpClient extends EventEmitter {
     return this.execute<string>('human-monitor-command', { 'command-line': commandLine })
   }
 
+  /** false once the socket has closed, or before connect() worked */
+  get connected(): boolean {
+    return this.socket !== null && !this.socket.destroyed
+  }
+
   close(): void {
     this.socket?.destroy()
     this.socket = null
