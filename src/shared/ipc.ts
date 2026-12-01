@@ -9,6 +9,9 @@ export interface VmRuntimeState {
   startedAt: number | null
 }
 
+/** a profile operation running on a VM. Everything but Force off waits for it */
+export type ProfileWork = 'saving' | 'launching' | 'removing'
+
 export interface HostInfo {
   /** this app's version, from package.json */
   appVersion: string
@@ -106,6 +109,8 @@ export interface VmmApi {
   autostart(): Promise<AutostartIssue[]>
   power(name: string, action: PowerAction): Promise<void>
   states(): Promise<VmRuntimeState[]>
+  /** VMs with a profile save, launch or delete running, by name */
+  profileWork(): Promise<Record<string, ProfileWork>>
   saveState(name: string): Promise<SaveStateResult>
   hasSaveState(name: string): Promise<boolean>
   discardSaveState(name: string): Promise<void>
@@ -153,6 +158,8 @@ export interface VmmApi {
   readLog(name: string): Promise<string>
   onState(cb: (s: VmRuntimeState) => void): () => void
   onCrash(cb: (c: { name: string; message: string }) => void): () => void
+  /** a VM started (work) or finished (null) a profile operation */
+  onProfileWork(cb: (w: { name: string; work: ProfileWork | null }) => void): () => void
   /** every 2 s while VMs run: CPU and memory of each running VM, by name */
   onUsage(cb: (u: Record<string, VmUsage>) => void): () => void
   /** something in host() changed, for now the list of ISOs */

@@ -44,9 +44,9 @@ export function registerIpc(ctx: IpcContext): Backend {
   const qemu = () => findQemu(paths, ctx.getSettings().qemuPath)
   const runner = new VmRunner(paths, qemu)
   const guestSetup = new GuestSetupServer()
-  const profiles = new Profiles(paths, runner)
-
   const send = (channel: string, payload?: unknown) => getWindow()?.webContents.send(channel, payload)
+  const profiles = new Profiles(paths, runner, (name, work) => send('vm:profileWork', { name, work }))
+
   runner.on('state', (s) => send('vm:state', s))
   runner.on('crash', (c) => send('vm:crash', c))
 
@@ -285,6 +285,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   })
 
   ipcMain.handle('states', () => runner.allStates())
+  ipcMain.handle('profileWork', () => profiles.work())
 
   // the Summary tab's live screen
   ipcMain.handle('preview', async (_e, name: string): Promise<string | null> => {
