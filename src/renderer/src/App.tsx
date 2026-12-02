@@ -326,7 +326,7 @@ export default function App() {
             vm={current}
             isDraft={false}
             status={status}
-            work={work}
+            work={current ? vmWork[current.name] ?? null : null}
             host={host}
             usage={usage[current.name] ?? []}
             onSave={onSave}
