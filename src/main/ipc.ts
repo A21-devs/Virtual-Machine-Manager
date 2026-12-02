@@ -146,6 +146,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   // meanwhile. The renderer is told too, so the toolbar can show it and disable what would be refused
   const diskWork = new Map<string, DiskWork>()
   const withDiskWork = async <T>(name: string, work: DiskWork, fn: () => Promise<T>): Promise<T> => {
+    byName(name) // only a real VM gets announced to the renderer
     notBusy(name)
     diskWork.set(name, work)
     send('vm:work', { name, work })
