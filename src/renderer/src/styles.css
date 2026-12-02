@@ -104,7 +104,6 @@ button:disabled { cursor: default; }
 .row:hover { background: var(--surface-2); }
 .row.active { background: var(--accent-bg); }
 .row.active::before { content: ''; width: 3px; height: 14px; margin-left: -6px; margin-right: -3px; border-radius: 2px; background: var(--accent); }
-.row.draft { font-style: italic; color: var(--text-2); }
 .row-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-state { font-size: 11px; color: var(--text-3); white-space: nowrap; }
 .row-state.running { color: var(--run); }

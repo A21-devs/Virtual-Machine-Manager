@@ -315,7 +315,6 @@ export default function App() {
           usage={latestUsage}
           work={vmWork}
           selected={selected}
-          draftName={null}
           query={query}
           onQuery={setQuery}
           ref={filterRef}
