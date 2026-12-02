@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
-import type { AppSettings, AutostartIssue, DiskInfo, HostInfo, PowerAction, Profile, SaveStateResult, StartResult } from '@shared/ipc'
+import type { AppSettings, AutostartIssue, DiskInfo, DiskWork, HostInfo, PowerAction, Profile, SaveStateResult, StartResult, VmWork } from '@shared/ipc'
 import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, resizeDisk } from './disks'
 import { runAutostart } from './autostart'
@@ -38,6 +38,13 @@ export interface IpcContext {
   relaunch: () => void
 }
 
+/** for the error when something is refused during disk work: "Kali is having its disk compacted" */
+const diskWorkText: Record<DiskWork, string> = {
+  cloning: 'being cloned',
+  compacting: 'having its disk compacted',
+  growing: 'getting a bigger disk'
+}
+
 export function registerIpc(ctx: IpcContext): Backend {
   const { paths, getWindow } = ctx
   // read on every call, so a QEMU path saved in Settings is used from the next start on
@@ -45,7 +52,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   const runner = new VmRunner(paths, qemu)
   const guestSetup = new GuestSetupServer()
   const send = (channel: string, payload?: unknown) => getWindow()?.webContents.send(channel, payload)
-  const profiles = new Profiles(paths, runner, (name, work) => send('vm:profileWork', { name, work }))
+  const profiles = new Profiles(paths, runner, (name, work) => send('vm:work', { name, work }))
 
   runner.on('state', (s) => send('vm:state', s))
   runner.on('crash', (c) => send('vm:crash', c))
@@ -136,28 +143,31 @@ export function registerIpc(ctx: IpcContext): Backend {
   })
 
   // a full clone or a compact works on the disk for minutes, nothing may start or change the VM
-  // meanwhile. VM name -> what is going on, for the error message
-  const diskWork = new Map<string, string>()
-  const withDiskWork = async <T>(name: string, what: string, fn: () => Promise<T>): Promise<T> => {
+  // meanwhile. The renderer is told too, so the toolbar can show it and disable what would be refused
+  const diskWork = new Map<string, DiskWork>()
+  const withDiskWork = async <T>(name: string, work: DiskWork, fn: () => Promise<T>): Promise<T> => {
+    byName(name) // only a real VM gets announced to the renderer
     notBusy(name)
-    diskWork.set(name, what)
+    diskWork.set(name, work)
+    send('vm:work', { name, work })
     try {
       return await fn()
     } finally {
       diskWork.delete(name)
+      send('vm:work', { name, work: null })
     }
   }
 
   // a profile save leaves the VM off for a while before booting it again, disk work needs it off throughout
   const notBusy = (name: string) => {
     const work = diskWork.get(name)
-    if (work) throw new Error(`${name} is ${work}. Wait for it to finish.`)
+    if (work) throw new Error(`${name} is ${diskWorkText[work]}. Wait for it to finish.`)
     if (profiles.isBusy(name)) throw new Error(`${name} is busy with a profile. Wait for it to finish.`)
   }
 
   ipcMain.handle('clone', async (_e, name: string, newName: unknown, linked: unknown) => {
     if (typeof newName !== 'string') throw new Error('Name is required')
-    return withDiskWork(name, 'being cloned', async () => {
+    return withDiskWork(name, 'cloning', async () => {
       const copy = await cloneVm(runner, paths, byName(name), newName, linked === true, listConfigs(paths))
       return saveConfig(paths, copy)
     })
@@ -172,7 +182,7 @@ export function registerIpc(ctx: IpcContext): Backend {
     return { exists: true, virtualBytes: info.virtualBytes, actualBytes: info.actualBytes, backingFile: info.backingFile, snapshotCount: info.snapshots.length }
   })
   ipcMain.handle('resizeDisk', (_e, name: string, sizeGB: unknown) =>
-    withDiskWork(name, 'getting a bigger disk', async () => {
+    withDiskWork(name, 'growing', async () => {
       const cfg = byName(name)
       const size = Number(sizeGB)
       await resizeDisk(runner, cfg, size)
@@ -180,7 +190,7 @@ export function registerIpc(ctx: IpcContext): Backend {
       saveConfig(paths, { ...cfg, diskSizeGB: size }, cfg.name)
     })
   )
-  ipcMain.handle('compactDisk', (_e, name: string) => withDiskWork(name, 'having its disk compacted', () => compactDisk(runner, byName(name))))
+  ipcMain.handle('compactDisk', (_e, name: string) => withDiskWork(name, 'compacting', () => compactDisk(runner, byName(name))))
 
   ipcMain.handle('remove', (_e, name: string) => {
     byName(name) // only a real VM, the name ends up in file paths
@@ -290,7 +300,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   })
 
   ipcMain.handle('states', () => runner.allStates())
-  ipcMain.handle('profileWork', () => profiles.work())
+  ipcMain.handle('vmWork', (): Record<string, VmWork> => ({ ...profiles.work(), ...Object.fromEntries(diskWork) }))
 
   // the Summary tab's live screen
   ipcMain.handle('preview', async (_e, name: string): Promise<string | null> => {

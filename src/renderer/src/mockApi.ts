@@ -1,7 +1,7 @@
 ﻿// Fake backend so the UI can run in a normal browser (npm run dev:web).
 // Handy for working on layout without booting real VMs.
 import { defaultConfig, type VmConfig } from '@shared/config'
-import type { AppSettings, Profile, ProfileWork, VmmApi, VmRuntimeState, VmUsage } from '@shared/ipc'
+import type { AppSettings, Profile, VmmApi, VmRuntimeState, VmUsage, VmWork } from '@shared/ipc'
 
 // a gray "desktop" so the preview and profile thumbnails have something to show
 function fakeScreen(label: string): string {
@@ -34,16 +34,25 @@ export function installMockApi(): void {
   const running = (name: string) => (states[name]?.status ?? 'off') !== 'off'
   // the first live save of each VM pretends the guest agent is missing, so the setup dialog can be tried
   const agentReady = new Set<string>()
-  // VMs in the middle of a live profile save, the toolbar is refused like the real backend does
-  const profileBusy = new Map<string, ProfileWork>()
-  const workListeners = new Set<(w: { name: string; work: ProfileWork | null }) => void>()
-  const setWork = (name: string, work: ProfileWork | null) => {
-    if (work) profileBusy.set(name, work)
-    else profileBusy.delete(name)
+  // VMs in the middle of a live profile save or disk work, the toolbar is refused like the real backend does
+  const busy = new Map<string, VmWork>()
+  const workListeners = new Set<(w: { name: string; work: VmWork | null }) => void>()
+  const setWork = (name: string, work: VmWork | null) => {
+    if (work) busy.set(name, work)
+    else busy.delete(name)
     workListeners.forEach((cb) => cb({ name, work }))
   }
   const notBusy = (name: string) => {
-    if (profileBusy.has(name)) throw new Error(`${name} is busy with a profile. Wait for it to finish.`)
+    if (busy.has(name)) throw new Error(`${name} is busy. Wait for it to finish.`)
+  }
+  const withWork = async <T,>(name: string, work: VmWork, fn: () => Promise<T>): Promise<T> => {
+    notBusy(name)
+    setWork(name, work)
+    try {
+      return await fn()
+    } finally {
+      setWork(name, null)
+    }
   }
   const isos = ['C:\\Users\\you\\VMs\\ISOs\\kali-linux-2026.2-installer-amd64.iso', 'C:\\Users\\you\\VMs\\ISOs\\Parrot-home-7.3_amd64.iso']
 
@@ -78,6 +87,7 @@ export function installMockApi(): void {
     },
     autostart: async () => [],
     start: async (name, opts) => {
+      notBusy(name)
       const resumed = Boolean(opts?.resume && saved.delete(name))
       emit({ name, status: 'starting', pid: 1234, startedAt: Date.now() })
       later(900, () => emit({ name, status: 'running', pid: 1234, startedAt: Date.now() }))
@@ -92,7 +102,7 @@ export function installMockApi(): void {
       if (action === 'kill' || action === 'shutdown') later(400, () => emit({ name, status: 'off', pid: null, startedAt: null }))
     },
     states: async () => Object.values(states),
-    profileWork: async () => Object.fromEntries(profileBusy),
+    vmWork: async () => Object.fromEntries(busy),
     saveState: async (name) => {
       notBusy(name)
       // the mock pretends to be WHPX: the guest hibernates and powers off by itself
@@ -143,33 +153,38 @@ export function installMockApi(): void {
     guestSetupCommand: async () => 'curl -sL 10.0.2.2:7777/s | sudo bash',
     // a browser doesn't hand out real paths, pretend the file came from Downloads
     pathForFile: (file) => `C:\\Users\\you\\Downloads\\${file.name}`,
-    clone: async (name, newName, linked) => {
-      await new Promise((r) => setTimeout(r, linked ? 300 : 1500)) // a full copy takes a while
-      const src = vms.find((v) => v.name === name)
-      if (!src) throw new Error(`No VM called "${name}"`)
-      if (running(name)) throw new Error(`Power off ${name} before you clone it.`)
-      const n = newName.trim()
-      if (vms.some((v) => v.name.toLowerCase() === n.toLowerCase())) throw new Error(`A VM called "${n}" already exists`)
-      const copy = { ...src, name: n, diskPath: `${disks}\\${n}.qcow2`, autostart: false, resumeLast: false }
-      vms = [...vms, copy]
-      return copy
-    },
+    clone: (name, newName, linked) =>
+      withWork(name, 'cloning', async () => {
+        await new Promise((r) => setTimeout(r, linked ? 300 : 1500)) // a full copy takes a while
+        const src = vms.find((v) => v.name === name)
+        if (!src) throw new Error(`No VM called "${name}"`)
+        if (running(name)) throw new Error(`Power off ${name} before you clone it.`)
+        const n = newName.trim()
+        if (vms.some((v) => v.name.toLowerCase() === n.toLowerCase())) throw new Error(`A VM called "${n}" already exists`)
+        const copy = { ...src, name: n, diskPath: `${disks}\\${n}.qcow2`, autostart: false, resumeLast: false }
+        vms = [...vms, copy]
+        return copy
+      }),
     diskInfo: async (name) => {
       const v = vms.find((x) => x.name === name)
       const size = (v?.diskSizeGB ?? 64) * 1024 ** 3
       return { exists: true, virtualBytes: size, actualBytes: Math.round(size * 0.31), backingFile: null, snapshotCount: profiles[name]?.length ?? 0 }
     },
-    resizeDisk: async (name, sizeGB) => {
-      if (running(name)) throw new Error(`Power off ${name} before you resize its disk.`)
-      const v = vms.find((x) => x.name === name)
-      if (v && sizeGB < v.diskSizeGB) throw new Error(`The disk is already ${v.diskSizeGB} GB. It can only grow.`)
-      vms = vms.map((x) => (x.name === name ? { ...x, diskSizeGB: sizeGB } : x))
-    },
-    compactDisk: async (name) => {
-      if (running(name)) throw new Error(`Power off ${name} before you compact its disk.`)
-      await new Promise((r) => setTimeout(r, 1200))
-      return { before: 31 * 1024 ** 3, after: 22 * 1024 ** 3 }
-    },
+    resizeDisk: (name, sizeGB) =>
+      withWork(name, 'growing', async () => {
+        if (running(name)) throw new Error(`Power off ${name} before you resize its disk.`)
+        const v = vms.find((x) => x.name === name)
+        if (v && sizeGB < v.diskSizeGB) throw new Error(`The disk is already ${v.diskSizeGB} GB. It can only grow.`)
+        await new Promise((r) => setTimeout(r, 800))
+        vms = vms.map((x) => (x.name === name ? { ...x, diskSizeGB: sizeGB } : x))
+      }),
+    // long enough to look at the toolbar while it runs
+    compactDisk: (name) =>
+      withWork(name, 'compacting', async () => {
+        if (running(name)) throw new Error(`Power off ${name} before you compact its disk.`)
+        await new Promise((r) => setTimeout(r, 4000))
+        return { before: 31 * 1024 ** 3, after: 22 * 1024 ** 3 }
+      }),
     // a browser has no file picker that hands out paths
     pickFile: async () => null,
     pickFolder: async () => null,
@@ -198,7 +213,7 @@ export function installMockApi(): void {
       return () => stateListeners.delete(cb)
     },
     onCrash: () => () => undefined,
-    onProfileWork: (cb) => {
+    onVmWork: (cb) => {
       workListeners.add(cb)
       return () => workListeners.delete(cb)
     },

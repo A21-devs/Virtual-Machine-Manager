@@ -11,6 +11,10 @@ export interface VmRuntimeState {
 
 /** a profile operation running on a VM. Everything but Force off waits for it */
 export type ProfileWork = 'saving' | 'launching' | 'removing'
+/** a clone, compact or grow working on a VM's disk. Nothing may start or change the VM meanwhile */
+export type DiskWork = 'cloning' | 'compacting' | 'growing'
+/** anything long running on a VM that the toolbar has to wait for */
+export type VmWork = ProfileWork | DiskWork
 
 export interface HostInfo {
   /** this app's version, from package.json */
@@ -109,8 +113,8 @@ export interface VmmApi {
   autostart(): Promise<AutostartIssue[]>
   power(name: string, action: PowerAction): Promise<void>
   states(): Promise<VmRuntimeState[]>
-  /** VMs with a profile save, launch or delete running, by name */
-  profileWork(): Promise<Record<string, ProfileWork>>
+  /** VMs with a profile operation or disk work running, by name */
+  vmWork(): Promise<Record<string, VmWork>>
   saveState(name: string): Promise<SaveStateResult>
   hasSaveState(name: string): Promise<boolean>
   discardSaveState(name: string): Promise<void>
@@ -158,8 +162,8 @@ export interface VmmApi {
   readLog(name: string): Promise<string>
   onState(cb: (s: VmRuntimeState) => void): () => void
   onCrash(cb: (c: { name: string; message: string }) => void): () => void
-  /** a VM started (work) or finished (null) a profile operation */
-  onProfileWork(cb: (w: { name: string; work: ProfileWork | null }) => void): () => void
+  /** a VM started (work) or finished (null) a profile operation or disk work */
+  onVmWork(cb: (w: { name: string; work: VmWork | null }) => void): () => void
   /** every 2 s while VMs run: CPU and memory of each running VM, by name */
   onUsage(cb: (u: Record<string, VmUsage>) => void): () => void
   /** something in host() changed, for now the list of ISOs */

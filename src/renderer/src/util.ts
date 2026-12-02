@@ -1,3 +1,5 @@
+import type { VmWork } from '@shared/ipc'
+
 /** Electron wraps errors from ipcMain.handle, strip that so users see the real message. */
 export const errText = (e: unknown) =>
   String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -26,12 +28,15 @@ export const statusLabel = {
   paused: 'Paused'
 } as const
 
-/** shown instead of the status while a profile operation runs */
+/** shown instead of the status while a profile operation or disk work runs */
 export const workLabel = {
   saving: 'Saving profile',
   launching: 'Launching profile',
-  removing: 'Deleting profile'
-} as const
+  removing: 'Deleting profile',
+  cloning: 'Cloning',
+  compacting: 'Compacting disk',
+  growing: 'Growing disk'
+} as const satisfies Record<VmWork, string>
 
 export const when = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
