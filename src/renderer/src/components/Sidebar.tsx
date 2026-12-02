@@ -13,7 +13,6 @@ interface Props {
   /** profile operations and disk work by VM name, shown instead of the status */
   work: Record<string, VmWork>
   selected: string | null
-  draftName: string | null
   /** the filter text. Kept in App, since the arrow keys move through what it shows */
   query: string
   onQuery: (q: string) => void
@@ -21,7 +20,7 @@ interface Props {
 }
 
 // the ref is the filter box, for Ctrl+F
-const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, states, usage, work, selected, draftName, query, onQuery, onSelect }, filterRef) {
+const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, states, usage, work, selected, query, onQuery, onSelect }, filterRef) {
   const q = query.trim()
   const shown = filterVms(vms, query)
 
@@ -50,15 +49,6 @@ const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, stat
         />
       </div>
       <ul className="tree" role="listbox" aria-label="Virtual machines">
-        {draftName && (
-          <li>
-            <div className="row active draft" role="option" aria-selected>
-              <OsMark os="other" />
-              <span className="row-name">{draftName}</span>
-              <span className="row-state">new</span>
-            </div>
-          </li>
-        )}
         {shown.map((v) => {
           const s = states[v.name] ?? 'off'
           const u = s === 'running' ? usage[v.name] : undefined

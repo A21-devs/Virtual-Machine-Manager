@@ -13,7 +13,6 @@ interface Props {
   locked: boolean
   /** why the form is locked */
   lockNotice: string
-  isDraft: boolean
   dirty: boolean
   nameError: string | null
   diskError: string | null
@@ -30,7 +29,7 @@ interface Props {
 }
 
 export default function Hardware(props: Props) {
-  const { form, setForm, host, locked, lockNotice, isDraft, dirty, nameError, diskError, forwardsInvalid, onSave, onRevert, onDelete } = props
+  const { form, setForm, host, locked, lockNotice, dirty, nameError, diskError, forwardsInvalid, onSave, onRevert, onDelete } = props
   const set = <K extends keyof VmConfig>(k: K, v: VmConfig[K]) => setForm((f) => ({ ...f, [k]: v }))
   const maxRam = host ? Math.max(1024, Math.floor((host.totalRamMB - 2048) / 512) * 512) : 32768
   const maxCpu = host?.cpuCount ?? 16
@@ -68,7 +67,7 @@ export default function Hardware(props: Props) {
         </Group>
 
         <Group title="Storage">
-          <Row label="Disk size" error={diskError} hint={isDraft ? 'grows as the guest writes, up to this size' : 'only used when the disk file is created. Grow an existing disk below'}>
+          <Row label="Disk size" error={diskError} hint="only used when the disk file is created. Grow an existing disk below">
             <div className="with-unit">
               <input
                 type="number"
@@ -88,11 +87,9 @@ export default function Hardware(props: Props) {
               <option value="ide">IDE</option>
             </select>
           </Row>
-          {!isDraft && (
-            <Row label="Disk file">
-              <DiskTools vm={props.vm} status={props.status} dirty={dirty} toast={props.toast} onChanged={props.onDiskChanged} />
-            </Row>
-          )}
+          <Row label="Disk file">
+            <DiskTools vm={props.vm} status={props.status} dirty={dirty} toast={props.toast} onChanged={props.onDiskChanged} />
+          </Row>
           <Row label="CD/DVD">
             <select value={form.iso} onChange={(e) => set('iso', e.target.value)}>
               <option value="">Empty</option>
@@ -197,17 +194,15 @@ export default function Hardware(props: Props) {
       </fieldset>
 
       <div className="form-actions">
-        {!isDraft && (
-          <button className="btn danger-ghost" disabled={locked} onClick={onDelete}>
-            Remove from library
-          </button>
-        )}
+        <button className="btn danger-ghost" disabled={locked} onClick={onDelete}>
+          Remove from library
+        </button>
         <span className="spacer" />
         <button className="btn" disabled={!dirty || locked} onClick={onRevert}>
-          {isDraft ? 'Cancel' : 'Revert'}
+          Revert
         </button>
         <button className="btn primary" disabled={!dirty || Boolean(nameError) || Boolean(diskError) || forwardsInvalid || locked} onClick={onSave} title="Save (Ctrl+S)" aria-keyshortcuts="Control+S">
-          {isDraft ? 'Create' : 'Save'}
+          Save
         </button>
       </div>
     </div>
