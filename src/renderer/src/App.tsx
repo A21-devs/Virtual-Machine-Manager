@@ -325,13 +325,11 @@ export default function App() {
           <VmDetail
             key={current.name}
             vm={current}
-            isDraft={false}
             status={status}
             work={current ? vmWork[current.name] ?? null : null}
             host={host}
             usage={usage[current.name] ?? []}
             onSave={onSave}
-            onCancelDraft={() => undefined}
             onDelete={onDelete}
             onDirtyChange={setUnsaved}
             toast={toasts.push}

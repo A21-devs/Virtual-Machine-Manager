@@ -13,13 +13,11 @@ import { errText, fileName, gb, statusLabel, workLabel } from '../util'
 
 interface Props {
   vm: VmConfig
-  isDraft: boolean
   status: VmStatus
   host: HostInfo | null
   /** CPU and memory samples of this VM, oldest first, empty while it's off */
   usage: VmUsage[]
   onSave: (cfg: VmConfig, previousName?: string) => void
-  onCancelDraft: () => void
   onDelete: (name: string) => void
   /** a profile operation or disk work running on this VM, shown instead of the status */
   work: VmWork | null
@@ -39,13 +37,13 @@ const TABS: { id: Tab; label: string }[] = [
 ]
 
 export default function VmDetail(props: Props) {
-  const { vm, isDraft, status, host, onSave, onCancelDraft, onDelete, onDirtyChange } = props
+  const { vm, status, host, onSave, onDelete, onDirtyChange } = props
   const work = props.work ? workLabel[props.work] : null
-  const [tab, setTab] = useState<Tab>(isDraft ? 'hardware' : 'summary')
+  const [tab, setTab] = useState<Tab>('summary')
   const [form, setForm] = useState<VmConfig>(vm)
   useEffect(() => setForm(vm), [vm])
 
-  const dirty = isDraft || JSON.stringify(form) !== JSON.stringify(vm)
+  const dirty = JSON.stringify(form) !== JSON.stringify(vm)
   const nameError = validateVmName(form.name)
   const diskError =
     !Number.isInteger(form.diskSizeGB) || form.diskSizeGB < 5 || form.diskSizeGB > 16384 ? 'Pick a whole number from 5 to 16384 GB' : null
@@ -70,9 +68,9 @@ export default function VmDetail(props: Props) {
 
   // the toolbar lives in App, it needs to know when Power on would ignore unsaved edits
   useEffect(() => {
-    onDirtyChange(!isDraft && dirty)
+    onDirtyChange(dirty)
     return () => onDirtyChange(false) // switching VMs throws the edits away
-  }, [dirty, isDraft, onDirtyChange])
+  }, [dirty, onDirtyChange])
 
   return (
     <main className="detail">
@@ -81,7 +79,7 @@ export default function VmDetail(props: Props) {
         <div className="detail-title">
           <h1>{form.name || 'Untitled'}</h1>
           <span className={`state-text ${status}`} role="status">
-            {isDraft ? 'Not created yet' : work ?? statusLabel[status]}
+            {work ?? statusLabel[status]}
           </span>
         </div>
       </div>
@@ -93,11 +91,10 @@ export default function VmDetail(props: Props) {
             role="tab"
             aria-selected={tab === t.id}
             className={tab === t.id ? 'tab active' : 'tab'}
-            disabled={isDraft && t.id !== 'hardware'}
             onClick={() => setTab(t.id)}
           >
             {t.label}
-            {t.id === 'hardware' && dirty && !isDraft && <span className="tab-dot" aria-label="unsaved changes" />}
+            {t.id === 'hardware' && dirty && <span className="tab-dot" aria-label="unsaved changes" />}
           </button>
         ))}
       </nav>
@@ -111,13 +108,12 @@ export default function VmDetail(props: Props) {
             host={host}
             locked={locked}
             lockNotice={work ? `${work}. Wait for it to finish.` : 'Power off the VM to change its hardware.'}
-            isDraft={isDraft}
             dirty={dirty}
             nameError={nameError}
             diskError={diskError}
             forwardsInvalid={forwardsInvalid}
             onSave={() => onSave(form, vm.name)}
-            onRevert={() => (isDraft ? onCancelDraft() : setForm(vm))}
+            onRevert={() => setForm(vm)}
             onDelete={() => onDelete(vm.name)}
             vm={vm}
             status={status}
