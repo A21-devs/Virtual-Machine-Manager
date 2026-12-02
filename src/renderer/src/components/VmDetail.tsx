@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { validateVmName, type VmConfig } from '@shared/config'
-import type { HostInfo, VmStatus, VmUsage } from '@shared/ipc'
+import type { HostInfo, VmStatus, VmUsage, VmWork } from '@shared/ipc'
 import OsMark from './OsMark'
 import Hardware from './Hardware'
 import LogView from './LogView'
@@ -9,7 +9,7 @@ import { forwardError } from './PortForwards'
 import Profiles from './Profiles'
 import Sparkline from './Sparkline'
 import type { PushToast } from './Toasts'
-import { errText, fileName, gb, statusLabel } from '../util'
+import { errText, fileName, gb, statusLabel, workLabel } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -21,8 +21,8 @@ interface Props {
   onSave: (cfg: VmConfig, previousName?: string) => void
   onCancelDraft: () => void
   onDelete: (name: string) => void
-  /** a profile operation running on this VM, shown instead of the status */
-  work: string | null
+  /** a profile operation or disk work running on this VM, shown instead of the status */
+  work: VmWork | null
   onDirtyChange: (dirty: boolean) => void
   toast: PushToast
   onNeedsSetup: (reason: string) => void
@@ -39,7 +39,8 @@ const TABS: { id: Tab; label: string }[] = [
 ]
 
 export default function VmDetail(props: Props) {
-  const { vm, isDraft, status, work, host, onSave, onCancelDraft, onDelete, onDirtyChange } = props
+  const { vm, isDraft, status, host, onSave, onCancelDraft, onDelete, onDirtyChange } = props
+  const work = props.work ? workLabel[props.work] : null
   const [tab, setTab] = useState<Tab>(isDraft ? 'hardware' : 'summary')
   const [form, setForm] = useState<VmConfig>(vm)
   useEffect(() => setForm(vm), [vm])
@@ -124,7 +125,7 @@ export default function VmDetail(props: Props) {
             onDiskChanged={props.onDiskChanged}
           />
         )}
-        {tab === 'profiles' && <Profiles vm={vm} status={status} toast={props.toast} onNeedsSetup={props.onNeedsSetup} />}
+        {tab === 'profiles' && <Profiles vm={vm} status={status} work={props.work} toast={props.toast} onNeedsSetup={props.onNeedsSetup} />}
         {tab === 'log' && <LogView name={vm.name} status={status} toast={props.toast} />}
       </div>
     </main>
