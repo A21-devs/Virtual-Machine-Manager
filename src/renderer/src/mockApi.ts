@@ -87,6 +87,7 @@ export function installMockApi(): void {
     },
     autostart: async () => [],
     start: async (name, opts) => {
+      notBusy(name)
       const resumed = Boolean(opts?.resume && saved.delete(name))
       emit({ name, status: 'starting', pid: 1234, startedAt: Date.now() })
       later(900, () => emit({ name, status: 'running', pid: 1234, startedAt: Date.now() }))
