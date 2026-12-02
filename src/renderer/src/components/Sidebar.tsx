@@ -1,15 +1,17 @@
 import { forwardRef } from 'react'
 import { Search } from 'lucide-react'
 import type { VmConfig } from '@shared/config'
-import type { VmStatus, VmUsage } from '@shared/ipc'
+import type { VmStatus, VmUsage, VmWork } from '@shared/ipc'
 import OsMark from './OsMark'
-import { filterVms, statusLabel } from '../util'
+import { filterVms, statusLabel, workLabel } from '../util'
 
 interface Props {
   vms: VmConfig[]
   states: Record<string, VmStatus>
   /** latest sample of each running VM */
   usage: Record<string, VmUsage>
+  /** profile operations and disk work by VM name, shown instead of the status */
+  work: Record<string, VmWork>
   selected: string | null
   draftName: string | null
   /** the filter text. Kept in App, since the arrow keys move through what it shows */
@@ -19,7 +21,7 @@ interface Props {
 }
 
 // the ref is the filter box, for Ctrl+F
-const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, states, usage, selected, draftName, query, onQuery, onSelect }, filterRef) {
+const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, states, usage, work, selected, draftName, query, onQuery, onSelect }, filterRef) {
   const q = query.trim()
   const shown = filterVms(vms, query)
 
@@ -60,6 +62,7 @@ const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, stat
         {shown.map((v) => {
           const s = states[v.name] ?? 'off'
           const u = s === 'running' ? usage[v.name] : undefined
+          const w = work[v.name]
           return (
             <li key={v.name}>
               <button
@@ -70,7 +73,10 @@ const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, stat
               >
                 <OsMark os={v.os} />
                 <span className="row-name">{v.name}</span>
-                {u ? (
+                {w ? (
+                  // a session save turns the VM off and on again, without this it looks like a crash
+                  <span className="row-state running">{workLabel[w]}</span>
+                ) : u ? (
                   // a running VM shows its CPU use instead of the word Running, still green
                   <span className="row-state running" title={`${statusLabel[s]} · CPU ${u.cpuPercent.toFixed(0)}%`}>
                     <span className="sr-only">{statusLabel[s]}, CPU </span>

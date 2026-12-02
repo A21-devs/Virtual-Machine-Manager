@@ -106,7 +106,7 @@ button:disabled { cursor: default; }
 .row.active::before { content: ''; width: 3px; height: 14px; margin-left: -6px; margin-right: -3px; border-radius: 2px; background: var(--accent); }
 .row.draft { font-style: italic; color: var(--text-2); }
 .row-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row-state { font-size: 11px; color: var(--text-3); }
+.row-state { font-size: 11px; color: var(--text-3); white-space: nowrap; }
 .row-state.running { color: var(--run); }
 .row-state.paused { color: var(--warn); }
 .tree-empty { padding: 8px 12px; color: var(--text-3); }
