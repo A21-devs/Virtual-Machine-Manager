@@ -72,7 +72,9 @@ const Sidebar = forwardRef<HTMLInputElement, Props>(function Sidebar({ vms, stat
                 onClick={() => onSelect(v.name)}
               >
                 <OsMark os={v.os} />
-                <span className="row-name">{v.name}</span>
+                <span className="row-name" title={v.name}>
+                  {v.name}
+                </span>
                 {w ? (
                   // a session save turns the VM off and on again, without this it looks like a crash
                   <span className="row-state running">{workLabel[w]}</span>
