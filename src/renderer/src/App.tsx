@@ -313,6 +313,7 @@ export default function App() {
           vms={vms}
           states={states}
           usage={latestUsage}
+          work={vmWork}
           selected={selected}
           draftName={null}
           query={query}
