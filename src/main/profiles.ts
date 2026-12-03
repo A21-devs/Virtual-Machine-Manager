@@ -35,6 +35,8 @@ function cleanLabel(label: string): string {
 export class Profiles {
   /** VMs with a take/launch/remove in flight */
   private busy = new Map<string, ProfileWork>()
+  /** VMs with an edit in flight. Edits are quick, so a take/launch/remove waits for them instead of refusing */
+  private editing = new Map<string, Promise<void>>()
 
   constructor(
     private readonly paths: DataPaths,
@@ -56,6 +58,8 @@ export class Profiles {
     this.busy.set(vm, work)
     this.onWork(vm, work)
     try {
+      // an edit that checked the profile exists could otherwise write its meta entry back after a remove
+      await this.editing.get(vm)?.catch(() => undefined)
       return await fn()
     } finally {
       this.busy.delete(vm)
@@ -66,6 +70,11 @@ export class Profiles {
   /** true while a take/launch/remove runs for this VM. The VM can be off in the middle of one. */
   isBusy(vm: string): boolean {
     return this.busy.has(vm)
+  }
+
+  /** true while a label or note edit is writing this VM's profiles.json */
+  isEditing(vm: string): boolean {
+    return this.editing.has(vm)
   }
 
   /** every VM with a profile operation running, and which one */
@@ -223,7 +232,28 @@ export class Profiles {
     rmSync(this.shotFile(cfg.name, tag), { force: true })
   }
 
-  async edit(cfg: VmConfig, tag: string, label: string, note: string): Promise<void> {
+  /**
+   * Changes a profile's label and note. Refused while a take/launch/remove runs, and those wait for
+   * an edit that is already going, so the edit never writes profiles.json under them. Two edits of
+   * the same VM run one after the other.
+   */
+  edit(cfg: VmConfig, tag: string, label: string, note: string): Promise<void> {
+    const vm = cfg.name
+    if (this.busy.has(vm)) return Promise.reject(new Error(`${vm} is still busy with another profile. Wait for it to finish.`))
+    const before = this.editing.get(vm)
+    const run = (async () => {
+      await before?.catch(() => undefined)
+      await this.editNow(cfg, tag, label, note)
+    })()
+    this.editing.set(vm, run)
+    const done = () => {
+      if (this.editing.get(vm) === run) this.editing.delete(vm)
+    }
+    run.then(done, done)
+    return run
+  }
+
+  private async editNow(cfg: VmConfig, tag: string, label: string, note: string): Promise<void> {
     checkTag(tag)
     const clean = cleanLabel(label)
     if (!(await this.list(cfg)).some((p) => p.tag === tag)) throw new Error('That profile no longer exists on the disk')

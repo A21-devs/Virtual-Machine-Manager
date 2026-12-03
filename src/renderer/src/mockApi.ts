@@ -143,6 +143,9 @@ export function installMockApi(): void {
       profiles[name] = (profiles[name] ?? []).filter((p) => p.tag !== tag)
     },
     editProfile: async (name, tag, label, note) => {
+      // like the real one: refused during a profile save, launch or delete, fine during disk work
+      const w = busy.get(name)
+      if (w === 'saving' || w === 'launching' || w === 'removing') throw new Error(`${name} is still busy with another profile. Wait for it to finish.`)
       profiles[name] = (profiles[name] ?? []).map((p) => (p.tag === tag ? { ...p, label: label.trim(), note: note.trim() } : p))
     },
     profileShot: async (name, tag) => fakeScreen(`${name} · ${tag}`),

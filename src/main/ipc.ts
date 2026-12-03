@@ -124,6 +124,10 @@ export function registerIpc(ctx: IpcContext): Backend {
     // a rename deletes the old config file, so the old name has to be a VM that exists
     if (previousName !== undefined && previousName !== cfg.name) byName(previousName)
     notBusy(previousName ?? cfg.name)
+    // a rename moves the profiles folder, an edit in flight would write to the old one again
+    if (previousName && previousName !== cfg.name && profiles.isEditing(previousName)) {
+      throw new Error(`${previousName} is saving a profile's name. Try again in a moment.`)
+    }
     const saved = saveConfig(paths, cfg, previousName)
     // labels and screenshots are kept by VM name, so they have to move along
     if (previousName && previousName !== saved.name) {

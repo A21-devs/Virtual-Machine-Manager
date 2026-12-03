@@ -98,3 +98,89 @@ describe('profiles of a VM that is off', () => {
     await expect(profiles.take(defaultConfig('boot', paths.disks), 'x', '')).rejects.toThrow(/still starting/)
   })
 })
+
+describe('editing a profile', () => {
+  // a VM that is off with one profile p1 on its disk. info and snapshotCreate wait until released,
+  // so a test can hold an edit or a take in the middle
+  const fake = () => {
+    let snaps = ['p1']
+    const deleted: string[] = []
+    let releaseInfo = () => undefined as void
+    let infoGate = Promise.resolve()
+    let releaseCreate = () => undefined as void
+    const createGate = new Promise<void>((r) => (releaseCreate = r))
+    const runner = {
+      state: (name: string) => ({ name, status: 'off', pid: null, startedAt: null }),
+      isRunning: () => false,
+      img: () => ({
+        info: async () => {
+          await infoGate
+          return { snapshots: snaps.map((name) => ({ name, vmStateSize: 0, dateSec: 1 })) }
+        },
+        snapshotCreate: async (_disk: string, tag: string) => {
+          await createGate
+          snaps = [...snaps, tag]
+        },
+        snapshotDelete: async (_disk: string, tag: string) => {
+          deleted.push(tag)
+          snaps = snaps.filter((s) => s !== tag)
+        }
+      })
+    } as unknown as VmRunner
+    root = mkdtempSync(join(tmpdir(), 'vmm-prof-unit-'))
+    const paths = dataPaths(root)
+    const cfg = defaultConfig('vm', paths.disks)
+    mkdirSync(paths.disks, { recursive: true })
+    writeFileSync(cfg.diskPath, '')
+    put(join(paths.profiles, 'vm'), { p1: { label: 'one', note: '', created: 1 } }, [])
+    const meta = () => JSON.parse(readFileSync(join(paths.profiles, 'vm', 'profiles.json'), 'utf8'))
+    const holdInfo = () => (infoGate = new Promise<void>((r) => (releaseInfo = r)))
+    return { cfg, deleted, meta, holdInfo, releaseInfo: () => releaseInfo(), releaseCreate, profiles: new Profiles(paths, runner) }
+  }
+
+  it('changes the label and note', async () => {
+    const { cfg, meta, profiles } = fake()
+    await profiles.edit(cfg, 'p1', ' renamed ', ' why ')
+    expect(meta().p1).toMatchObject({ label: 'renamed', note: 'why', created: 1 })
+  })
+
+  it('a delete waits for an edit that already checked the profile exists', async () => {
+    const { cfg, deleted, meta, holdInfo, releaseInfo, profiles } = fake()
+    holdInfo()
+    const edit = profiles.edit(cfg, 'p1', 'renamed', '')
+    const remove = profiles.remove(cfg, 'p1')
+    // the delete must not run while the edit is still between its check and its write
+    await new Promise((r) => setTimeout(r, 20))
+    expect(deleted).toEqual([])
+    releaseInfo()
+    await Promise.all([edit, remove])
+    expect(deleted).toEqual(['p1'])
+    expect(meta().p1).toBeUndefined()
+  })
+
+  it('is refused while a profile is being saved', async () => {
+    const { cfg, meta, releaseCreate, profiles } = fake()
+    const take = profiles.take(cfg, 'new one', '')
+    await expect(profiles.edit(cfg, 'p1', 'renamed', '')).rejects.toThrow(/busy/)
+    releaseCreate()
+    const p = await take
+    expect(meta()[p.tag].label).toBe('new one')
+    expect(meta().p1.label).toBe('one')
+  })
+
+  it('says when an edit is in flight, so a VM rename can wait', async () => {
+    const { cfg, holdInfo, releaseInfo, profiles } = fake()
+    holdInfo()
+    const edit = profiles.edit(cfg, 'p1', 'renamed', '')
+    expect(profiles.isEditing('vm')).toBe(true)
+    releaseInfo()
+    await edit
+    expect(profiles.isEditing('vm')).toBe(false)
+  })
+
+  it('runs two edits of the same VM one after the other', async () => {
+    const { cfg, meta, profiles } = fake()
+    await Promise.all([profiles.edit(cfg, 'p1', 'first', 'a'), profiles.edit(cfg, 'p1', 'second', 'b')])
+    expect(meta().p1).toMatchObject({ label: 'second', note: 'b' })
+  })
+})
