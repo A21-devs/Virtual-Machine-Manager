@@ -17,6 +17,8 @@ let quitting = false
 let shuttingDown = false
 // Quit when it's done is waiting for profile or disk work. Ends the wait: true quits right away, false stays
 let endWorkWait: ((quit: boolean) => void) | null = null
+// the still working question is open. Quit and close don't open a second one meanwhile
+let askingAboutWork = false
 
 // a second copy would start the same VMs again and fight over their disks, so it only
 // brings this window to the front
@@ -79,6 +81,8 @@ function createWindow(): void {
     if (quitting || !backend) return
     if (backend.runner.runningNames().length === 0 && !hasWork()) return
     e.preventDefault()
+    // the still working question is up on this window, it gets answered there
+    if (askingAboutWork) return
     // already waiting for the guests or the work: just put the window away again
     if (shuttingDown || endWorkWait) win.hide()
     else if (settings.closeBehavior === 'tray') hideToTray()
@@ -172,7 +176,7 @@ function hideToTray(announce = true): void {
 
 /** Quit from the tray: same question as closing the window, minus the tray option */
 async function requestQuit(): Promise<void> {
-  if (shuttingDown || endWorkWait) return
+  if (shuttingDown || endWorkWait || askingAboutWork) return
   if (backend && hasWork() && !(await workFirst())) return
   if (!backend || backend.runner.runningNames().length === 0) {
     quitting = true
@@ -228,8 +232,14 @@ async function workFirst(): Promise<boolean> {
     noLink: true
   }
   showWindow()
-  const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
-  const choice = buttons[r.response]
+  askingAboutWork = true
+  let choice: string | undefined
+  try {
+    const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
+    choice = buttons[r.response]
+  } finally {
+    askingAboutWork = false
+  }
   if (choice === NOW) return true
   if (choice !== WAIT) return false
   // the work may have finished while the question was up
