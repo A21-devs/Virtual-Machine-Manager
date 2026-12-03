@@ -33,16 +33,25 @@ export class PowerShellQuery implements ProcessQuery {
   private buf = ''
   private waiting: ((rows: ProcRow[]) => void) | null = null
 
-  constructor(private readonly timeoutMs = 10_000) {}
+  constructor(
+    private readonly timeoutMs = 10_000,
+    /**
+     * for the first question of a new PowerShell, which also waits for it to start. That alone can
+     * take over 10 s on a busy or slow PC, and with the normal timeout every new PowerShell was
+     * killed before its first answer, so usage never showed up there at all
+     */
+    private readonly startTimeoutMs = 30_000
+  ) {}
 
   query(pids: number[]): Promise<ProcRow[]> {
     if (this.waiting) return Promise.resolve([]) // one question at a time
+    const fresh = !this.ps || this.ps.exitCode !== null
     return new Promise((resolve) => {
       // a PowerShell that stops answering is replaced, otherwise sampling would stop for good
       const timer = setTimeout(() => {
         this.answer([])
         this.close()
-      }, this.timeoutMs)
+      }, fresh ? Math.max(this.timeoutMs, this.startTimeoutMs) : this.timeoutMs)
       this.waiting = (rows) => {
         clearTimeout(timer)
         resolve(rows)
