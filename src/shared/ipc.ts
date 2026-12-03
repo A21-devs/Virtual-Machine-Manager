@@ -16,6 +16,16 @@ export type DiskWork = 'cloning' | 'compacting' | 'growing'
 /** anything long running on a VM that the toolbar has to wait for */
 export type VmWork = ProfileWork | DiskWork
 
+/** shown instead of the status while a profile operation or disk work runs (toolbar, library, tray) */
+export const workLabel = {
+  saving: 'Saving profile',
+  launching: 'Launching profile',
+  removing: 'Deleting profile',
+  cloning: 'Cloning',
+  compacting: 'Compacting disk',
+  growing: 'Growing disk'
+} as const satisfies Record<VmWork, string>
+
 export interface HostInfo {
   /** this app's version, from package.json */
   appVersion: string

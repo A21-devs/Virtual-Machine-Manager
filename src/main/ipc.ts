@@ -22,6 +22,10 @@ export interface Backend {
   configs: () => VmConfig[]
   /** Same as the renderer's Power on. With resume, a quick save state is loaded if there is one. */
   startVm: (name: string, resume: boolean) => Promise<StartResult>
+  /** VMs with a profile operation or disk work running, and which */
+  vmWork: () => Record<string, VmWork>
+  /** called whenever a VM starts or finishes work, returns a function that stops it */
+  onWork: (cb: () => void) => () => void
   /** stops background work (ISO folder watcher, usage sampler) before the app quits */
   dispose: () => void
 }
@@ -52,7 +56,13 @@ export function registerIpc(ctx: IpcContext): Backend {
   const runner = new VmRunner(paths, qemu)
   const guestSetup = new GuestSetupServer()
   const send = (channel: string, payload?: unknown) => getWindow()?.webContents.send(channel, payload)
-  const profiles = new Profiles(paths, runner, (name, work) => send('vm:work', { name, work }))
+  // the renderer and the tray menu both follow which VMs have work running
+  const workListeners = new Set<() => void>()
+  const announceWork = (name: string, work: VmWork | null) => {
+    send('vm:work', { name, work })
+    for (const cb of workListeners) cb()
+  }
+  const profiles = new Profiles(paths, runner, announceWork)
 
   runner.on('state', (s) => send('vm:state', s))
   runner.on('crash', (c) => send('vm:crash', c))
@@ -149,12 +159,12 @@ export function registerIpc(ctx: IpcContext): Backend {
     byName(name) // only a real VM gets announced to the renderer
     notBusy(name)
     diskWork.set(name, work)
-    send('vm:work', { name, work })
+    announceWork(name, work)
     try {
       return await fn()
     } finally {
       diskWork.delete(name)
-      send('vm:work', { name, work: null })
+      announceWork(name, null)
     }
   }
 
@@ -300,7 +310,8 @@ export function registerIpc(ctx: IpcContext): Backend {
   })
 
   ipcMain.handle('states', () => runner.allStates())
-  ipcMain.handle('vmWork', (): Record<string, VmWork> => ({ ...profiles.work(), ...Object.fromEntries(diskWork) }))
+  const vmWork = (): Record<string, VmWork> => ({ ...profiles.work(), ...Object.fromEntries(diskWork) })
+  ipcMain.handle('vmWork', vmWork)
 
   // the Summary tab's live screen
   ipcMain.handle('preview', async (_e, name: string): Promise<string | null> => {
@@ -366,6 +377,11 @@ export function registerIpc(ctx: IpcContext): Backend {
     runner,
     configs: () => listConfigs(paths),
     startVm,
+    vmWork,
+    onWork: (cb) => {
+      workListeners.add(cb)
+      return () => workListeners.delete(cb)
+    },
     dispose: () => {
       stopIsoWatch()
       usage.stop()
