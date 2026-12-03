@@ -30,6 +30,8 @@ export default function App() {
   const [hibernating, setHibernating] = useState<Set<string>>(new Set())
   // profile saves, launches and deletes and disk work, also the ones started from another VM's tabs
   const [vmWork, setVmWork] = useState<Record<string, VmWork>>({})
+  // for a profile launch or delete, which profile, so the Profiles tab can mark its row
+  const [workTags, setWorkTags] = useState<Record<string, string>>({})
   const [setupFor, setSetupFor] = useState<{ vm: VmConfig; reason: string } | null>(null)
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0) // dragenter/dragleave fire for every child, count them
@@ -55,10 +57,14 @@ export default function App() {
       if (s.status === 'off') setUsage(({ [s.name]: _gone, ...rest }) => rest)
       if (s.status === 'off') setHibernating((cur) => (cur.has(s.name) ? new Set([...cur].filter((n) => n !== s.name)) : cur))
     })
-    window.vmm.vmWork().then(setVmWork)
-    const offWork = window.vmm.onVmWork(({ name, work }) =>
+    window.vmm.vmWork().then((w) => {
+      setVmWork(w.work)
+      setWorkTags(w.tags)
+    })
+    const offWork = window.vmm.onVmWork(({ name, work, tag }) => {
       setVmWork(({ [name]: _done, ...rest }) => (work ? { ...rest, [name]: work } : rest))
-    )
+      setWorkTags(({ [name]: _done, ...rest }) => (work && tag ? { ...rest, [name]: tag } : rest))
+    })
     const offCrash = window.vmm.onCrash((c) => toasts.push('error', `${c.name} failed to start`, c.message))
     // an ISO was added to or removed from the ISOs folder
     const offUsage = window.vmm.onUsage((u) =>
@@ -326,6 +332,7 @@ export default function App() {
             vm={current}
             status={status}
             work={current ? vmWork[current.name] ?? null : null}
+            workTag={current ? workTags[current.name] ?? null : null}
             host={host}
             usage={usage[current.name] ?? []}
             onSave={onSave}
