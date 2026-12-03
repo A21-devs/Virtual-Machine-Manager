@@ -110,7 +110,17 @@ describe.skipIf(process.platform !== 'win32')('PowerShellQuery', () => {
     } finally {
       q.close()
     }
-  }, 30_000)
+  }, 60_000)
+
+  it('gives a new PowerShell longer to start than an answer may take', async () => {
+    // 1 ms is far too short for any answer, but the first one only has to beat the start timeout
+    const q = new PowerShellQuery(1, 30_000)
+    try {
+      expect(await q.query([process.pid])).toHaveLength(1)
+    } finally {
+      q.close()
+    }
+  }, 60_000)
 
   it('a closed PowerShell exiting late does not answer the next question', async () => {
     const q = new PowerShellQuery()
@@ -122,10 +132,10 @@ describe.skipIf(process.platform !== 'win32')('PowerShellQuery', () => {
     } finally {
       q.close()
     }
-  }, 30_000)
+  }, 90_000)
 
   it('gives up on a PowerShell that does not answer in time', async () => {
-    const q = new PowerShellQuery(1) // no PowerShell starts in 1 ms
+    const q = new PowerShellQuery(1, 1) // no PowerShell starts in 1 ms
     try {
       expect(await q.query([process.pid])).toEqual([])
     } finally {
