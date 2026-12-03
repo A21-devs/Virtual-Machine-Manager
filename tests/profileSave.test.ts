@@ -63,10 +63,35 @@ describe('saving a session profile', () => {
     const take = profiles.take(cfg, 'work', '')
     expect(profiles.work()).toEqual({ [cfg.name]: 'saving' })
     await take.catch(() => undefined)
+    // a save has no profile yet, so no tag goes with it
     expect(onWork.mock.calls).toEqual([
-      [cfg.name, 'saving'],
+      [cfg.name, 'saving', undefined],
       [cfg.name, null]
     ])
     expect(profiles.work()).toEqual({})
+    expect(profiles.workTags()).toEqual({})
+  })
+})
+
+describe('profile work with a tag', () => {
+  it('says which profile a delete works on until it ends', async () => {
+    root = mkdtempSync(join(tmpdir(), 'vmm-prof-save-'))
+    const paths = dataPaths(root)
+    const cfg = defaultConfig('tag vm', paths.disks)
+    let release = () => undefined as void
+    const gate = new Promise<void>((r) => (release = r))
+    const runner = {
+      isRunning: () => false,
+      img: () => ({ snapshotDelete: async () => gate })
+    }
+    const onWork = vi.fn()
+    const profiles = new Profiles(paths, runner as unknown as VmRunner, onWork)
+    const remove = profiles.remove(cfg, 'p1')
+    expect(profiles.workTags()).toEqual({ [cfg.name]: 'p1' })
+    expect(onWork).toHaveBeenLastCalledWith(cfg.name, 'removing', 'p1')
+    release()
+    await remove
+    expect(profiles.workTags()).toEqual({})
+    expect(onWork).toHaveBeenLastCalledWith(cfg.name, null)
   })
 })

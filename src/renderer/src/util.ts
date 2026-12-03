@@ -38,3 +38,14 @@ export const bytes = (n: number) => {
   if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(0)} MB`
   return `${(n / 1024 ** 3).toFixed(1)} GB`
 }
+
+/**
+ * Applies a snapshot that was asked for before some events came in: VMs in `reported` keep what
+ * the events said, every other VM gets the snapshot's value (or nothing).
+ */
+export function withSnapshot<T>(cur: Record<string, T>, snapshot: Record<string, T>, reported: Set<string>): Record<string, T> {
+  const out: Record<string, T> = {}
+  for (const [name, v] of Object.entries(snapshot)) if (!reported.has(name)) out[name] = v
+  for (const name of reported) if (name in cur) out[name] = cur[name]
+  return out
+}

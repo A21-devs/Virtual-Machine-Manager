@@ -21,6 +21,8 @@ interface Props {
   onDelete: (name: string) => void
   /** a profile operation or disk work running on this VM, shown instead of the status */
   work: VmWork | null
+  /** for a profile launch or delete, the tag of the profile */
+  workTag: string | null
   onDirtyChange: (dirty: boolean) => void
   toast: PushToast
   onNeedsSetup: (reason: string) => void
@@ -121,7 +123,7 @@ export default function VmDetail(props: Props) {
             onDiskChanged={props.onDiskChanged}
           />
         )}
-        {tab === 'profiles' && <Profiles vm={vm} status={status} work={props.work} toast={props.toast} onNeedsSetup={props.onNeedsSetup} />}
+        {tab === 'profiles' && <Profiles vm={vm} status={status} work={props.work} workTag={props.workTag} toast={props.toast} onNeedsSetup={props.onNeedsSetup} />}
         {tab === 'log' && <LogView name={vm.name} status={status} toast={props.toast} />}
       </div>
     </main>

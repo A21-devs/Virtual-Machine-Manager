@@ -36,18 +36,21 @@ export function installMockApi(): void {
   const agentReady = new Set<string>()
   // VMs in the middle of a live profile save or disk work, the toolbar is refused like the real backend does
   const busy = new Map<string, VmWork>()
-  const workListeners = new Set<(w: { name: string; work: VmWork | null }) => void>()
-  const setWork = (name: string, work: VmWork | null) => {
+  const tags = new Map<string, string>()
+  const workListeners = new Set<(w: { name: string; work: VmWork | null; tag?: string }) => void>()
+  const setWork = (name: string, work: VmWork | null, tag?: string) => {
     if (work) busy.set(name, work)
     else busy.delete(name)
-    workListeners.forEach((cb) => cb({ name, work }))
+    if (work && tag) tags.set(name, tag)
+    else tags.delete(name)
+    workListeners.forEach((cb) => cb({ name, work, tag }))
   }
   const notBusy = (name: string) => {
     if (busy.has(name)) throw new Error(`${name} is busy. Wait for it to finish.`)
   }
-  const withWork = async <T,>(name: string, work: VmWork, fn: () => Promise<T>): Promise<T> => {
+  const withWork = async <T,>(name: string, work: VmWork, fn: () => Promise<T>, tag?: string): Promise<T> => {
     notBusy(name)
-    setWork(name, work)
+    setWork(name, work, tag)
     try {
       return await fn()
     } finally {
@@ -102,7 +105,7 @@ export function installMockApi(): void {
       if (action === 'kill' || action === 'shutdown') later(400, () => emit({ name, status: 'off', pid: null, startedAt: null }))
     },
     states: async () => Object.values(states),
-    vmWork: async () => Object.fromEntries(busy),
+    vmWork: async () => ({ work: Object.fromEntries(busy), tags: Object.fromEntries(tags) }),
     saveState: async (name) => {
       notBusy(name)
       // the mock pretends to be WHPX: the guest hibernates and powers off by itself
@@ -131,17 +134,34 @@ export function installMockApi(): void {
       profiles[name] = [p, ...(profiles[name] ?? [])]
       return p
     },
-    launchProfile: async (name, _tag, force) => {
-      if (running(name) && !force) throw new Error('vm-running')
-      if (running(name)) {
-        emit({ name, status: 'off', pid: null, startedAt: null })
-        await new Promise((r) => setTimeout(r, 300))
-      }
-      await api.start(name)
-    },
-    deleteProfile: async (name, tag) => {
-      profiles[name] = (profiles[name] ?? []).filter((p) => p.tag !== tag)
-    },
+    launchProfile: (name, tag, force) =>
+      withWork(
+        name,
+        'launching',
+        async () => {
+          if (running(name) && !force) throw new Error('vm-running')
+          if (running(name)) {
+            emit({ name, status: 'off', pid: null, startedAt: null })
+            await new Promise((r) => setTimeout(r, 300))
+          }
+          // long enough to switch to another VM and back in dev:web
+          await new Promise((r) => setTimeout(r, 2500))
+          // not api.start, that refuses while the launch itself is the VM's work
+          emit({ name, status: 'starting', pid: 1234, startedAt: Date.now() })
+          later(900, () => emit({ name, status: 'running', pid: 1234, startedAt: Date.now() }))
+        },
+        tag
+      ),
+    deleteProfile: (name, tag) =>
+      withWork(
+        name,
+        'removing',
+        async () => {
+          await new Promise((r) => setTimeout(r, 2500))
+          profiles[name] = (profiles[name] ?? []).filter((p) => p.tag !== tag)
+        },
+        tag
+      ),
     editProfile: async (name, tag, label, note) => {
       // like the real one: refused during a profile save, launch or delete, fine during disk work
       const w = busy.get(name)

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
-import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type VmWork } from '@shared/ipc'
+import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, resizeDisk } from './disks'
 import { runAutostart } from './autostart'
@@ -51,8 +51,8 @@ export function registerIpc(ctx: IpcContext): Backend {
   const send = (channel: string, payload?: unknown) => getWindow()?.webContents.send(channel, payload)
   // the renderer and the tray menu both follow which VMs have work running
   const workListeners = new Set<() => void>()
-  const announceWork = (name: string, work: VmWork | null) => {
-    send('vm:work', { name, work })
+  const announceWork = (name: string, work: VmWork | null, tag?: string) => {
+    send('vm:work', { name, work, tag })
     for (const cb of workListeners) cb()
   }
   const profiles = new Profiles(paths, runner, announceWork)
@@ -308,7 +308,7 @@ export function registerIpc(ctx: IpcContext): Backend {
 
   ipcMain.handle('states', () => runner.allStates())
   const vmWork = (): Record<string, VmWork> => ({ ...profiles.work(), ...Object.fromEntries(diskWork) })
-  ipcMain.handle('vmWork', vmWork)
+  ipcMain.handle('vmWork', (): VmWorkState => ({ work: vmWork(), tags: profiles.workTags() }))
 
   // the Summary tab's live screen
   ipcMain.handle('preview', async (_e, name: string): Promise<string | null> => {

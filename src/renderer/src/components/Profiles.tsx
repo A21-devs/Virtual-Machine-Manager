@@ -13,6 +13,8 @@ interface Props {
    * VM is selected and this one comes back, this isn't
    */
   work: VmWork | null
+  /** for a launch or delete, which profile it is. Marks the right row after the tab was remounted */
+  workTag: string | null
   toast: PushToast
   /** the guest agent didn't answer, show the one-time setup */
   onNeedsSetup: (reason: string) => void
@@ -24,7 +26,7 @@ const KIND: Record<Profile['kind'], string> = {
   disk: 'disk only, boots fresh'
 }
 
-export default function Profiles({ vm, status, work, toast, onNeedsSetup }: Props) {
+export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetup }: Props) {
   const [list, setList] = useState<Profile[] | null>(null)
   const [label, setLabel] = useState('')
   const [note, setNote] = useState('')
@@ -87,11 +89,19 @@ export default function Profiles({ vm, status, work, toast, onNeedsSetup }: Prop
   }
 
   const savingSession = busy === 'take'
-  // work this tab didn't start, or started before it was last unmounted. Which profile it is
-  // isn't known here, so the hint says what is going on and every button waits
+  // work this tab didn't start, or started before it was last unmounted. For a launch or delete
+  // the backend says which profile, so its row can show it. Every button waits either way
   const otherWork = busy === null && work !== null
+  const workProfile = otherWork && workTag ? list?.find((p) => p.tag === workTag) : undefined
+  /** what is happening to this row's profile, whoever started it */
+  const rowWork = (p: Profile): 'launching' | 'removing' | null =>
+    busy === `l${p.tag}` || (otherWork && work === 'launching' && workTag === p.tag)
+      ? 'launching'
+      : busy === `d${p.tag}` || (otherWork && work === 'removing' && workTag === p.tag)
+        ? 'removing'
+        : null
   const hint = otherWork
-    ? `${workLabel[work]} on ${vm.name}. Wait for it to finish.`
+    ? `${workLabel[work]}${workProfile ? ` "${workProfile.label}"` : ''} on ${vm.name}. Wait for it to finish.`
     : status === 'running' || savingSession
       ? `Saves everything that's open in ${vm.name}. It closes for a moment while it saves, then comes right back. Launch the profile any time to return to exactly this point.`
       : status === 'paused'
@@ -139,7 +149,7 @@ export default function Profiles({ vm, status, work, toast, onNeedsSetup }: Prop
         ) : (
           <ul className="profile-list">
             {list.map((p) => (
-              <li key={p.tag} className="profile-card">
+              <li key={p.tag} className="profile-card" aria-busy={rowWork(p) !== null}>
                 <Shot vm={vm.name} p={p} />
                 <div className="profile-info">
                   {editing === p.tag ? (
@@ -160,6 +170,7 @@ export default function Profiles({ vm, status, work, toast, onNeedsSetup }: Prop
                         {when(p.created)} · {KIND[p.kind]}
                       </span>
                       {p.note && <span className="profile-note">{p.note}</span>}
+                      {rowWork(p) === 'removing' && <span className="muted">Deleting…</span>}
                     </>
                   )}
                 </div>
@@ -172,7 +183,7 @@ export default function Profiles({ vm, status, work, toast, onNeedsSetup }: Prop
                       onClick={() => launch(p)}
                       title="Go back to this profile and start it"
                     >
-                      <Play size={13} /> {busy === `l${p.tag}` ? 'Launching…' : 'Launch'}
+                      <Play size={13} /> {rowWork(p) === 'launching' ? 'Launching…' : 'Launch'}
                     </button>
                     <button className="icon-btn" aria-label={`Edit ${p.label}`} title="Rename or change the note" disabled={held} onClick={() => setEditing(p.tag)}>
                       <Pencil size={14} />
