@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
-import { workLabel, type AppSettings, type CloseBehavior } from '@shared/ipc'
+import { workLabel, workText, type AppSettings, type CloseBehavior, type VmWork } from '@shared/ipc'
 import { agentCall } from './agent'
 import { registerIpc, type Backend } from './ipc'
 import { dataPaths, type DataPaths } from './paths'
@@ -15,6 +15,10 @@ let settings: AppSettings
 let quitting = false
 // Shut down VMs and quit is waiting for the guests. Closing or quitting again does nothing meanwhile
 let shuttingDown = false
+// Quit when it's done is waiting for profile or disk work. Ends the wait: true quits right away, false stays
+let endWorkWait: ((quit: boolean) => void) | null = null
+// the still working question is open. Quit and close don't open a second one meanwhile
+let askingAboutWork = false
 
 // a second copy would start the same VMs again and fight over their disks, so it only
 // brings this window to the front
@@ -72,14 +76,17 @@ function createWindow(): void {
     win.once('ready-to-show', () => win.show())
   }
   // closing the window used to kill every running VM with it
+  // and closing it with only a compact or a profile save going cut that off
   win.on('close', (e) => {
-    if (quitting || !backend || backend.runner.runningNames().length === 0) return
+    if (quitting || !backend) return
+    if (backend.runner.runningNames().length === 0 && !hasWork()) return
     e.preventDefault()
-    // already waiting for the guests: just put the window away again
-    if (shuttingDown) win.hide()
+    // the still working question is up on this window, it gets answered there
+    if (askingAboutWork) return
+    // already waiting for the guests or the work: just put the window away again
+    if (shuttingDown || endWorkWait) win.hide()
     else if (settings.closeBehavior === 'tray') hideToTray()
-    else if (settings.closeBehavior === 'quit') void shutDownAllAndQuit()
-    else void askAndQuit(true)
+    else void quitFromClose()
   })
 
   // open external links in the real browser, never inside the app
@@ -125,11 +132,20 @@ function updateTrayMenu(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       ...(shuttingDown ? [{ label: 'Shutting down, quits when the VMs are off', enabled: false }, { type: 'separator' as const }] : []),
+      ...(endWorkWait
+        ? [
+            { label: 'Quits when the work is done', enabled: false },
+            { label: 'Quit now', click: () => endWorkWait?.(true) },
+            { label: "Don't quit", click: () => endWorkWait?.(false) },
+            { type: 'separator' as const }
+          ]
+        : []),
       { label: 'Open Virtual Machine Manager', click: showWindow },
       { type: 'separator' },
       ...(vmItems.length ? vmItems : [{ label: 'No VMs running', enabled: false }]),
       { type: 'separator' },
-      { label: 'Quit', click: () => void requestQuit() }
+      // while waiting for the work, Quit now above is the way to quit
+      ...(endWorkWait ? [] : [{ label: 'Quit', click: () => void requestQuit() }])
     ])
   )
   tray.setToolTip(names.length ? `Virtual Machine Manager, ${names.length} running` : 'Virtual Machine Manager')
@@ -160,7 +176,8 @@ function hideToTray(announce = true): void {
 
 /** Quit from the tray: same question as closing the window, minus the tray option */
 async function requestQuit(): Promise<void> {
-  if (shuttingDown) return
+  if (shuttingDown || endWorkWait || askingAboutWork) return
+  if (backend && hasWork() && !(await workFirst())) return
   if (!backend || backend.runner.runningNames().length === 0) {
     quitting = true
     app.quit()
@@ -170,11 +187,96 @@ async function requestQuit(): Promise<void> {
   await askAndQuit(false)
 }
 
+/** closing the window when it doesn't go to the tray */
+async function quitFromClose(): Promise<void> {
+  if (hasWork() && !(await workFirst())) return
+  if (backend!.runner.runningNames().length === 0) {
+    quitting = true
+    app.quit()
+  } else if (settings.closeBehavior === 'quit') await shutDownAllAndQuit()
+  else await askAndQuit(true)
+}
+
+function hasWork(): boolean {
+  return Object.keys(backend!.vmWork()).length > 0
+}
+
+/** what quitting in the middle of the work leaves behind */
+const cutOff: Record<VmWork, string> = {
+  saving: 'no profile is made and the VM is not started again',
+  launching: 'the VM may be rolled back to the profile without being started',
+  removing: 'the profile may not be deleted',
+  cloning: 'the unfinished copy of the disk stays in the disks folder',
+  compacting: 'the unfinished compacted copy stays next to the disk until the next compact',
+  growing: 'the disk may not get its new size'
+}
+
+const WAIT = "Quit when it's done"
+const NOW = 'Quit anyway'
+
+/**
+ * Asked before quitting while a profile save or disk work runs, none of which survives the app
+ * quitting. True to go on with the quit (right away, or once the work has finished), false to stay.
+ */
+async function workFirst(): Promise<boolean> {
+  const work = Object.entries(backend!.vmWork())
+  const buttons = [WAIT, NOW, 'Cancel']
+  const opts = {
+    type: 'warning' as const,
+    title: 'Still working',
+    message: work.map(([n, w]) => `${n} is ${workText[w]}.`).join('\n'),
+    detail: `If the app quits now, ${[...new Set(work.map(([, w]) => cutOff[w]))].join(', and ')}.`,
+    buttons,
+    cancelId: 2,
+    defaultId: 0,
+    noLink: true
+  }
+  showWindow()
+  askingAboutWork = true
+  let choice: string | undefined
+  try {
+    const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
+    choice = buttons[r.response]
+  } finally {
+    askingAboutWork = false
+  }
+  if (choice === NOW) return true
+  if (choice !== WAIT) return false
+  // the work may have finished while the question was up
+  if (!hasWork()) return true
+  hideToTray(false)
+  tray?.displayBalloon({
+    title: 'Quitting when the work is done',
+    content: 'The app quits once it has finished. Right-click the tray icon to quit now or to stay.',
+    noSound: true
+  })
+  return allWorkDone()
+}
+
+/** resolves true once no VM has work running or Quit now was picked in the tray, false for Don't quit */
+function allWorkDone(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (quit: boolean) => {
+      off()
+      endWorkWait = null
+      updateTrayMenu()
+      resolve(quit)
+    }
+    const off = backend!.onWork(() => {
+      if (!hasWork()) finish(true)
+    })
+    endWorkWait = finish
+    updateTrayMenu()
+  })
+}
+
 const KEEP = 'Keep them running in the tray'
 const SHUT = 'Shut down VMs and quit'
 
 async function askAndQuit(fromClose: boolean): Promise<void> {
   if (shuttingDown) return
+  // after Quit when it's done the window is in the tray
+  showWindow()
   const names = backend!.runner.runningNames()
   const buttons = fromClose ? [KEEP, SHUT, 'Cancel'] : [SHUT, 'Cancel']
   const opts = {
