@@ -168,6 +168,16 @@ describe('editing a profile', () => {
     expect(meta().p1.label).toBe('one')
   })
 
+  it('says when an edit is in flight, so a VM rename can wait', async () => {
+    const { cfg, holdInfo, releaseInfo, profiles } = fake()
+    holdInfo()
+    const edit = profiles.edit(cfg, 'p1', 'renamed', '')
+    expect(profiles.isEditing('vm')).toBe(true)
+    releaseInfo()
+    await edit
+    expect(profiles.isEditing('vm')).toBe(false)
+  })
+
   it('runs two edits of the same VM one after the other', async () => {
     const { cfg, meta, profiles } = fake()
     await Promise.all([profiles.edit(cfg, 'p1', 'first', 'a'), profiles.edit(cfg, 'p1', 'second', 'b')])

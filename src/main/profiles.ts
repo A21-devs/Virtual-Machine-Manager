@@ -72,6 +72,11 @@ export class Profiles {
     return this.busy.has(vm)
   }
 
+  /** true while a label or note edit is writing this VM's profiles.json */
+  isEditing(vm: string): boolean {
+    return this.editing.has(vm)
+  }
+
   /** every VM with a profile operation running, and which one */
   work(): Record<string, ProfileWork> {
     return Object.fromEntries(this.busy)
