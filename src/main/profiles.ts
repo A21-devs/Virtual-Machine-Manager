@@ -35,6 +35,8 @@ function cleanLabel(label: string): string {
 export class Profiles {
   /** VMs with a take/launch/remove in flight */
   private busy = new Map<string, ProfileWork>()
+  /** the profile a launch or delete is working on, so the Profiles tab can mark its row */
+  private tags = new Map<string, string>()
   /** VMs with an edit in flight. Edits are quick, so a take/launch/remove waits for them instead of refusing */
   private editing = new Map<string, Promise<void>>()
 
@@ -42,7 +44,7 @@ export class Profiles {
     private readonly paths: DataPaths,
     private readonly runner: VmRunner,
     /** told when a VM starts or finishes a profile operation, so the toolbar can show it */
-    private readonly onWork: (vm: string, work: ProfileWork | null) => void = () => undefined
+    private readonly onWork: (vm: string, work: ProfileWork | null, tag?: string) => void = () => undefined
   ) {}
 
   private dir(vm: string): string {
@@ -53,16 +55,18 @@ export class Profiles {
    * One profile operation per VM at a time. A take waits minutes for the guest to hibernate,
    * and a launch or a second take during that would kill it or ask it to hibernate twice.
    */
-  private async exclusive<T>(vm: string, work: ProfileWork, fn: () => Promise<T>): Promise<T> {
+  private async exclusive<T>(vm: string, work: ProfileWork, fn: () => Promise<T>, tag?: string): Promise<T> {
     if (this.busy.has(vm)) throw new Error(`${vm} is still busy with another profile. Wait for it to finish.`)
     this.busy.set(vm, work)
-    this.onWork(vm, work)
+    if (tag) this.tags.set(vm, tag)
+    this.onWork(vm, work, tag)
     try {
       // an edit that checked the profile exists could otherwise write its meta entry back after a remove
       await this.editing.get(vm)?.catch(() => undefined)
       return await fn()
     } finally {
       this.busy.delete(vm)
+      this.tags.delete(vm)
       this.onWork(vm, null)
     }
   }
@@ -80,6 +84,11 @@ export class Profiles {
   /** every VM with a profile operation running, and which one */
   work(): Record<string, ProfileWork> {
     return Object.fromEntries(this.busy)
+  }
+
+  /** for a running launch or delete, the profile it works on, by VM */
+  workTags(): Record<string, string> {
+    return Object.fromEntries(this.tags)
   }
 
   private shotFile(vm: string, tag: string): string {
@@ -190,7 +199,7 @@ export class Profiles {
 
   /** Rolls back to the profile and boots it. A session profile resumes everything that was open. */
   launch(cfg: VmConfig, tag: string, force: boolean): Promise<void> {
-    return this.exclusive(cfg.name, 'launching', () => this.launchNow(cfg, tag, force))
+    return this.exclusive(cfg.name, 'launching', () => this.launchNow(cfg, tag, force), tag)
   }
 
   private async launchNow(cfg: VmConfig, tag: string, force: boolean): Promise<void> {
@@ -219,7 +228,7 @@ export class Profiles {
   }
 
   remove(cfg: VmConfig, tag: string): Promise<void> {
-    return this.exclusive(cfg.name, 'removing', () => this.removeNow(cfg, tag))
+    return this.exclusive(cfg.name, 'removing', () => this.removeNow(cfg, tag), tag)
   }
 
   private async removeNow(cfg: VmConfig, tag: string): Promise<void> {
