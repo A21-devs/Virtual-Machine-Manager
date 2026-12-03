@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray, type MenuIt
 import { join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
 import { workLabel, type AppSettings, type CloseBehavior } from '@shared/ipc'
+import { agentCall } from './agent'
 import { registerIpc, type Backend } from './ipc'
 import { dataPaths, type DataPaths } from './paths'
 import { defaultSettings, loadSettings, saveSettings } from './settings'
@@ -221,6 +222,20 @@ function workDone(name: string): Promise<void> {
   })
 }
 
+/** waits until the guest agent answers, up to timeoutMs. Gives up early if the VM goes away */
+async function guestBack(name: string, timeoutMs: number): Promise<void> {
+  const runner = backend!.runner
+  const until = Date.now() + timeoutMs
+  while (Date.now() < until && runner.isRunning(name)) {
+    try {
+      await agentCall(runner.agentPortOf(name), 'guest-ping', 2000)
+      return
+    } catch {
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+  }
+}
+
 async function shutDownAllAndQuit(): Promise<void> {
   const runner = backend!.runner
   const names = runner.runningNames()
@@ -237,8 +252,12 @@ async function shutDownAllAndQuit(): Promise<void> {
   // profile save or delete gets the power button press once that's done, not while the guest hibernates
   await Promise.all(
     names.map(async (n) => {
+      const saving = backend!.vmWork()[n] === 'saving'
       await workDone(n)
       if (!runner.isRunning(n)) return
+      // a session save boots the VM again right before it ends, and the guest misses a power button
+      // press while it's still resuming from hibernate. It has the agent, so wait for that to answer
+      if (saving) await guestBack(n, 120_000)
       try {
         if (runner.state(n).status === 'paused') await runner.resume(n)
         await runner.shutdown(n)
