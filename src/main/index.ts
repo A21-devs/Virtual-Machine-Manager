@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
-import type { AppSettings, CloseBehavior } from '@shared/ipc'
+import { workLabel, type AppSettings, type CloseBehavior } from '@shared/ipc'
 import { registerIpc, type Backend } from './ipc'
 import { dataPaths, type DataPaths } from './paths'
 import { defaultSettings, loadSettings, saveSettings } from './settings'
@@ -106,12 +106,17 @@ function updateTrayMenu(): void {
   if (!tray || !backend) return
   const runner = backend.runner
   const names = runner.runningNames()
+  const work = backend.vmWork()
   const vmItems: MenuItemConstructorOptions[] = names.map((n) => {
     const status = runner.state(n).status
+    const w = work[n]
     return {
-      label: `${n} (${status})`,
+      // during a profile save the VM still shows as running until the guest has hibernated
+      label: `${n} (${w ? workLabel[w].toLowerCase() : status})`,
       submenu: [
-        { label: 'Shut down', enabled: status === 'running', click: () => void runner.shutdown(n).catch(() => undefined) },
+        // a power button press in the middle of a hibernate can turn it into a plain shutdown.
+        // Same rule as the toolbar: everything but Force off waits for the work
+        { label: 'Shut down', enabled: status === 'running' && !w, click: () => void shutDownFromTray(n) },
         { label: 'Force off', click: () => runner.kill(n) }
       ]
     }
@@ -127,6 +132,12 @@ function updateTrayMenu(): void {
     ])
   )
   tray.setToolTip(names.length ? `Virtual Machine Manager, ${names.length} running` : 'Virtual Machine Manager')
+}
+
+/** the menu may be stale by the time it's clicked, so the work is checked again */
+async function shutDownFromTray(name: string): Promise<void> {
+  if (!backend || backend.vmWork()[name]) return
+  await backend.runner.shutdown(name).catch(() => undefined)
 }
 
 // the first time the window goes to the tray in a run, say where it went. On Windows 11 a new
@@ -198,6 +209,18 @@ function rememberClose(closeBehavior: CloseBehavior): void {
   }
 }
 
+/** resolves once the VM has no profile operation or disk work running */
+function workDone(name: string): Promise<void> {
+  return new Promise((resolve) => {
+    if (!backend!.vmWork()[name]) return resolve()
+    const off = backend!.onWork(() => {
+      if (backend!.vmWork()[name]) return
+      off()
+      resolve()
+    })
+  })
+}
+
 async function shutDownAllAndQuit(): Promise<void> {
   const runner = backend!.runner
   const names = runner.runningNames()
@@ -210,9 +233,12 @@ async function shutDownAllAndQuit(): Promise<void> {
     content: `Waiting for ${names.length === 1 ? names[0] : `${names.length} VMs`} to shut down, then the app quits.`,
     noSound: true
   })
-  // a paused guest can't react to the power button, so let it run first
+  // a paused guest can't react to the power button, so let it run first. A VM in the middle of a
+  // profile save or delete gets the power button press once that's done, not while the guest hibernates
   await Promise.all(
     names.map(async (n) => {
+      await workDone(n)
+      if (!runner.isRunning(n)) return
       try {
         if (runner.state(n).status === 'paused') await runner.resume(n)
         await runner.shutdown(n)
@@ -275,6 +301,7 @@ app.whenReady().then(() => {
     }
   })
   backend.runner.on('state', updateTrayMenu)
+  backend.onWork(updateTrayMenu)
   app.on('before-quit', () => {
     quitting = true
     backend?.dispose()
