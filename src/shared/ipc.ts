@@ -26,6 +26,16 @@ export const workLabel = {
   growing: 'Growing disk'
 } as const satisfies Record<VmWork, string>
 
+/** the work in a sentence: "Kali is having its disk compacted" */
+export const workText = {
+  saving: 'saving a profile',
+  launching: 'launching a profile',
+  removing: 'deleting a profile',
+  cloning: 'being cloned',
+  compacting: 'having its disk compacted',
+  growing: 'getting a bigger disk'
+} as const satisfies Record<VmWork, string>
+
 export interface HostInfo {
   /** this app's version, from package.json */
   appVersion: string

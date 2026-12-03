@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
-import type { AppSettings, AutostartIssue, DiskInfo, DiskWork, HostInfo, PowerAction, Profile, SaveStateResult, StartResult, VmWork } from '@shared/ipc'
+import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type VmWork } from '@shared/ipc'
 import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, resizeDisk } from './disks'
 import { runAutostart } from './autostart'
@@ -40,13 +40,6 @@ export interface IpcContext {
   setSettings: (s: AppSettings) => void
   /** restarts the app, used after the data folder changes */
   relaunch: () => void
-}
-
-/** for the error when something is refused during disk work: "Kali is having its disk compacted" */
-const diskWorkText: Record<DiskWork, string> = {
-  cloning: 'being cloned',
-  compacting: 'having its disk compacted',
-  growing: 'getting a bigger disk'
 }
 
 export function registerIpc(ctx: IpcContext): Backend {
@@ -171,7 +164,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   // a profile save leaves the VM off for a while before booting it again, disk work needs it off throughout
   const notBusy = (name: string) => {
     const work = diskWork.get(name)
-    if (work) throw new Error(`${name} is ${diskWorkText[work]}. Wait for it to finish.`)
+    if (work) throw new Error(`${name} is ${workText[work]}. Wait for it to finish.`)
     if (profiles.isBusy(name)) throw new Error(`${name} is busy with a profile. Wait for it to finish.`)
   }
 
@@ -370,6 +363,9 @@ export function registerIpc(ctx: IpcContext): Backend {
     // a restart would kill running VMs, so it's refused instead
     const running = listConfigs(paths).filter((c) => runner.isRunning(c.name)).map((c) => c.name)
     if (running.length) throw new Error(`Power off ${running.join(', ')} first, a restart would cut ${running.length === 1 ? 'it' : 'them'} off.`)
+    // a compact, clone or profile save would be cut off halfway too
+    const busy = Object.entries(vmWork())
+    if (busy.length) throw new Error(`${busy.map(([n, w]) => `${n} is ${workText[w]}`).join(', ')}. Wait for that to finish before restarting.`)
     ctx.relaunch()
   })
 
