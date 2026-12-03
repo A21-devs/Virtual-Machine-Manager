@@ -12,7 +12,7 @@ import Modal from './components/Modal'
 import CloneDialog from './components/CloneDialog'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
-import { errText, fileName, filterVms, isTyping, workLabel } from './util'
+import { errText, fileName, filterVms, isTyping, withSnapshot, workLabel } from './util'
 
 const HISTORY = 60 // usage samples kept per VM, 2 s apart = two minutes
 
@@ -57,11 +57,14 @@ export default function App() {
       if (s.status === 'off') setUsage(({ [s.name]: _gone, ...rest }) => rest)
       if (s.status === 'off') setHibernating((cur) => (cur.has(s.name) ? new Set([...cur].filter((n) => n !== s.name)) : cur))
     })
+    // VMs a vm:work event has reported since. Those events are newer than the vmWork() answer
+    const reported = new Set<string>()
     window.vmm.vmWork().then((w) => {
-      setVmWork(w.work)
-      setWorkTags(w.tags)
+      setVmWork((cur) => withSnapshot(cur, w.work, reported))
+      setWorkTags((cur) => withSnapshot(cur, w.tags, reported))
     })
     const offWork = window.vmm.onVmWork(({ name, work, tag }) => {
+      reported.add(name)
       setVmWork(({ [name]: _done, ...rest }) => (work ? { ...rest, [name]: work } : rest))
       setWorkTags(({ [name]: _done, ...rest }) => (work && tag ? { ...rest, [name]: tag } : rest))
     })
