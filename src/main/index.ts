@@ -19,6 +19,8 @@ let shuttingDown = false
 let endWorkWait: ((quit: boolean) => void) | null = null
 // the still working question is open. Quit and close don't open a second one meanwhile
 let askingAboutWork = false
+// the running VMs question is open. Same rule: no second copy from the tray or the window
+let askingAboutVms = false
 
 // a second copy would start the same VMs again and fight over their disks, so it only
 // brings this window to the front
@@ -81,8 +83,8 @@ function createWindow(): void {
     if (quitting || !backend) return
     if (backend.runner.runningNames().length === 0 && !hasWork()) return
     e.preventDefault()
-    // the still working question is up on this window, it gets answered there
-    if (askingAboutWork) return
+    // a question is already up on this window, it gets answered there
+    if (askingAboutWork || askingAboutVms) return
     // already waiting for the guests or the work: just put the window away again
     if (shuttingDown || endWorkWait) win.hide()
     else if (settings.closeBehavior === 'tray') hideToTray()
@@ -176,7 +178,7 @@ function hideToTray(announce = true): void {
 
 /** Quit from the tray: same question as closing the window, minus the tray option */
 async function requestQuit(): Promise<void> {
-  if (shuttingDown || endWorkWait || askingAboutWork) return
+  if (shuttingDown || endWorkWait || askingAboutWork || askingAboutVms) return
   if (backend && hasWork() && !(await workFirst())) return
   if (!backend || backend.runner.runningNames().length === 0) {
     quitting = true
@@ -274,7 +276,7 @@ const KEEP = 'Keep them running in the tray'
 const SHUT = 'Shut down VMs and quit'
 
 async function askAndQuit(fromClose: boolean): Promise<void> {
-  if (shuttingDown) return
+  if (shuttingDown || askingAboutVms) return
   // after Quit when it's done the window is in the tray
   showWindow()
   const names = backend!.runner.runningNames()
@@ -293,7 +295,13 @@ async function askAndQuit(fromClose: boolean): Promise<void> {
     checkboxLabel: fromClose ? "Don't ask again (change this in Settings)" : undefined,
     noLink: true
   }
-  const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
+  askingAboutVms = true
+  let r: Electron.MessageBoxReturnValue
+  try {
+    r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
+  } finally {
+    askingAboutVms = false
+  }
   const choice = buttons[r.response]
   if (r.checkboxChecked && (choice === KEEP || choice === SHUT)) rememberClose(choice === KEEP ? 'tray' : 'quit')
   if (choice === KEEP) return hideToTray()
