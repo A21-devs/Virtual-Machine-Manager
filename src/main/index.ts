@@ -19,7 +19,8 @@ let shuttingDown = false
 let endWorkWait: ((quit: boolean) => void) | null = null
 // the still working question is open. Quit and close don't open a second one meanwhile
 let askingAboutWork = false
-// the running VMs question is open. Same rule: no second copy from the tray or the window
+// a question about running VMs is open (still running, or Force off at the end of a shut down).
+// Same rule: no second copy from the tray or the window, and closing the window leaves it up
 let askingAboutVms = false
 
 // a second copy would start the same VMs again and fight over their disks, so it only
