@@ -284,11 +284,17 @@ export class VmRunner extends EventEmitter {
     const r = this.running.get(name)
     if (!r) return Promise.resolve(true)
     return new Promise((resolve) => {
-      const t = setTimeout(() => resolve(false), timeoutMs)
-      r.proc.once('exit', () => {
+      const onExit = (): void => {
         clearTimeout(t)
         resolve(true)
-      })
+      }
+      const t = setTimeout(() => {
+        // the process can outlive several waits (the quit flow asks and waits again), and a
+        // listener left behind for each of them trips Node's max listeners warning
+        r.proc.off('exit', onExit)
+        resolve(false)
+      }, timeoutMs)
+      r.proc.once('exit', onExit)
     })
   }
 
