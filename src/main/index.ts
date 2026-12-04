@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray } from 'electron'
 import { join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
 import type { AppSettings, CloseBehavior } from '@shared/ipc'
@@ -116,7 +116,7 @@ function updateTrayMenu(): void {
     endWait: (q) => quitFlow?.endWait(q),
     quit: () => void quitFlow?.requestQuit()
   })
-  tray.setContextMenu(Menu.buildFromTemplate(items as MenuItemConstructorOptions[]))
+  tray.setContextMenu(Menu.buildFromTemplate(items))
   tray.setToolTip(names.length ? `Virtual Machine Manager, ${names.length} running` : 'Virtual Machine Manager')
 }
 

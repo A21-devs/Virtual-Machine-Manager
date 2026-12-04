@@ -83,7 +83,7 @@ const MINUTE = 60_000
 export class QuitFlow {
   private shutting = false
   /** a question is open on the window: no second copy, and closing the window leaves it up */
-  private asking: 'work' | 'vms' | null = null
+  private asking = false
   /** set while Quit when it's done waits. Ends the wait: true quits right away, false stays */
   private endWorkWait: ((quit: boolean) => void) | null = null
 
@@ -148,13 +148,13 @@ export class QuitFlow {
   }
 
   /** asks, and marks a question as open for as long as it is up. Undefined choice: dismissed */
-  private async question(kind: 'work' | 'vms', q: Question): Promise<{ choice?: string; checked?: boolean }> {
-    this.asking = kind
+  private async question(q: Question): Promise<{ choice?: string; checked?: boolean }> {
+    this.asking = true
     try {
       const r = await this.host.ask(q)
       return { choice: q.buttons[r.response], checked: r.checkboxChecked }
     } finally {
-      this.asking = null
+      this.asking = false
     }
   }
 
@@ -166,7 +166,7 @@ export class QuitFlow {
     const host = this.host
     const work = Object.entries(host.vmWork())
     host.show()
-    const { choice } = await this.question('work', {
+    const { choice } = await this.question({
       type: 'warning',
       title: 'Still working',
       message: work.map(([n, w]) => `${n} is ${workText[w]}.`).join('\n'),
@@ -211,7 +211,7 @@ export class QuitFlow {
     // after Quit when it's done the window is in the tray
     host.show()
     const names = host.runner.runningNames()
-    const { choice, checked } = await this.question('vms', {
+    const { choice, checked } = await this.question({
       type: 'question',
       title: 'VMs are still running',
       message: `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} still running.`,
@@ -282,7 +282,7 @@ export class QuitFlow {
       if (!waiting.length) return true
       const minutes = Math.max(1, Math.round((host.now() - since) / MINUTE))
       host.show()
-      const { choice } = await this.question('vms', {
+      const { choice } = await this.question({
         type: 'warning',
         title: 'Still running',
         message: `${waiting.join(', ')} ${waiting.length === 1 ? 'has' : 'have'} not shut down ${minutes === 1 ? 'within a minute' : `in ${minutes} minutes`}.`,
