@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { defaultConfig, type VmConfig } from '@shared/config'
 import type { VmRuntimeState } from '@shared/ipc'
-import { cloneVm } from '../../src/main/disks'
+import { CLONE_SUFFIX, cloneVm } from '../../src/main/disks'
 import { dataPaths, findQemu } from '../../src/main/paths'
 import { VmRunner } from '../../src/main/vmRunner'
 
@@ -61,6 +61,8 @@ describe.skipIf(!qemu)('clones with real qemu-img', () => {
 
     const full = await cloneVm(runner, paths, src, 'clone full', false, [src, linked])
     expect((await runner.img().info(full.diskPath)).backingFile).toBeNull()
+    // the copy is written under .vmm-clone and renamed, so nothing is left under that name
+    expect(existsSync(`${full.diskPath}${CLONE_SUFFIX}`)).toBe(false)
     // names are compared like Windows compares file names
     await expect(cloneVm(runner, paths, src, 'CLONE FULL', false, [src, linked, full])).rejects.toThrow(/already exists/)
 
