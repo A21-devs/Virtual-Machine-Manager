@@ -102,7 +102,7 @@ Uninstalling the app never touches this folder.
 
 **How does Save state work?** It depends on the acceleration, because QEMU's WHPX backend refuses to write a running guest's memory to disk: `savevm` is built on migration, and migration reports "State blocked due to missing dirty memory tracking support".
 
-- **With WHPX** (the normal case on Windows) the app asks the guest to hibernate itself through `qemu-guest-agent`. The guest writes its own memory into its own swap and powers off, and the next **Power on** is a normal boot that the guest resumes from. It needs the one-time guest setup below.
+- **With WHPX** (whenever Windows Hypervisor Platform is on) the app asks the guest to hibernate itself through `qemu-guest-agent`. The guest writes its own memory into its own swap and powers off, and the next **Power on** is a normal boot that the guest resumes from. It needs a [one-time setup in the guest](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Guest-setup-for-profiles).
 - **Without WHPX** (TCG emulation) it's a plain `savevm` into the VM's qcow2, RAM and disk together, and QEMU quits. The next **Power on** loads that save and then deletes it, so a save state is used exactly once.
 
 **Why does saving a profile close the VM for a moment?** Same reason: under WHPX the guest has to hibernate before the disk can be snapshotted, so the VM goes off and starts again. Launching the profile resumes from that hibernation.
