@@ -163,7 +163,8 @@ export async function cloneVm(
         renameSync(base, cfg.diskPath) // put the original back
       } catch {
         // the overlay is still in the way: say where the disk went rather than hide it
-        throw new Error(`${(e as Error).message}
+        const why = e instanceof Error ? e.message : String(e)
+        throw new Error(`${why}
 
 The original disk is at ${base}. Move it back to ${cfg.diskPath} before starting ${cfg.name}.`)
       }
