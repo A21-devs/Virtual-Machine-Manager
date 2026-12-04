@@ -178,7 +178,9 @@ function hideToTray(announce = true): void {
 
 /** Quit from the tray: same question as closing the window, minus the tray option */
 async function requestQuit(): Promise<void> {
-  if (shuttingDown || endWorkWait || askingAboutWork || askingAboutVms) return
+  if (shuttingDown || endWorkWait) return
+  // a question is already up: show it instead of a second copy, so the click isn't a no-op
+  if (askingAboutWork || askingAboutVms) return showWindow()
   if (backend && hasWork() && !(await workFirst())) return
   if (!backend || backend.runner.runningNames().length === 0) {
     quitting = true
