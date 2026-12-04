@@ -46,6 +46,15 @@ function needOff(runner: VmRunner, cfg: VmConfig, what: string): void {
   if (runner.isRunning(cfg.name)) throw new Error(`Power off ${cfg.name} before you ${what}.`)
 }
 
+/** tidy-up after a failure must never replace the error that caused it */
+function tryRemove(path: string): void {
+  try {
+    rmSync(path, { force: true })
+  } catch {
+    // in use or no permission: leave it, the startup cleanup or the next write deals with it
+  }
+}
+
 /** "save state" when the only snapshot is the quick save, "profiles" otherwise */
 const snapshotWord = (snaps: ImgSnapshot[]) => (snaps.every((s) => s.name === QUICKSAVE) ? 'save state' : 'profiles')
 
@@ -72,14 +81,14 @@ export async function compactDisk(runner: VmRunner, cfg: VmConfig): Promise<{ be
   if (info.snapshots.length > 0) throw new Error(`Compacting would throw away this VM's ${snapshotWord(info.snapshots)}. Delete them first if you really want to.`)
   if (info.backingFile) throw new Error('This disk is a linked clone. Compacting it would copy the whole base disk into it.')
   const tmp = `${cfg.diskPath}${COMPACT_SUFFIX}`
-  rmSync(tmp, { force: true })
   try {
+    // convert overwrites a leftover from a compact that was cut off
     await img.convert(cfg.diskPath, tmp)
     // one rename that replaces the disk. With two (disk -> .old, tmp -> disk) a crash in between
     // leaves no file at diskPath, and the next Power on would create a blank disk there
     renameSync(tmp, cfg.diskPath)
   } catch (e) {
-    rmSync(tmp, { force: true }) // the original is untouched
+    tryRemove(tmp) // the original is untouched
     throw e
   }
   return { before: info.actualBytes, after: (await img.info(cfg.diskPath)).actualBytes }
@@ -128,12 +137,12 @@ export async function cloneVm(
     // written under a name no VM can use, so a copy the app is killed in the middle of is
     // recognisable as ours and cleaned up at the next start instead of looking like a real disk
     const part = `${target}${CLONE_SUFFIX}`
-    rmSync(part, { force: true })
     try {
+      // convert overwrites a leftover from a clone that was cut off
       await img.convert(cfg.diskPath, part)
       renameSync(part, target)
     } catch (e) {
-      rmSync(part, { force: true }) // don't leave a half-written disk that blocks the next try
+      tryRemove(part) // don't leave a half-written disk that blocks the next try
       throw e
     }
   } else {
@@ -148,9 +157,16 @@ export async function cloneVm(
       await img.createOverlay(cfg.diskPath, base)
       await img.createOverlay(target, base)
     } catch (e) {
-      rmSync(target, { force: true })
-      rmSync(cfg.diskPath, { force: true })
-      renameSync(base, cfg.diskPath) // put the original back
+      tryRemove(target)
+      tryRemove(cfg.diskPath)
+      try {
+        renameSync(base, cfg.diskPath) // put the original back
+      } catch {
+        // the overlay is still in the way: say where the disk went rather than hide it
+        throw new Error(`${(e as Error).message}
+
+The original disk is at ${base}. Move it back to ${cfg.diskPath} before starting ${cfg.name}.`)
+      }
       throw e
     }
     // the base must never change again or both overlays break
