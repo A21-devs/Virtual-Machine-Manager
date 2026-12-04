@@ -28,19 +28,23 @@ while ($true) {
 `
 
 /** Asks a background PowerShell for CPU time and memory of some processes. */
+/** how long an answer from a PowerShell that is already running may take */
+export const ANSWER_TIMEOUT_MS = 10_000
+/**
+ * for the first answer of a new PowerShell, which also waits for it to start. That alone can take
+ * over 10 s on a busy or slow PC, and with the normal timeout every new PowerShell was killed
+ * before its first answer, so usage never showed up there at all
+ */
+export const START_TIMEOUT_MS = 30_000
+
 export class PowerShellQuery implements ProcessQuery {
   private ps: ChildProcessWithoutNullStreams | null = null
   private buf = ''
   private waiting: ((rows: ProcRow[]) => void) | null = null
 
   constructor(
-    private readonly timeoutMs = 10_000,
-    /**
-     * for the first question of a new PowerShell, which also waits for it to start. That alone can
-     * take over 10 s on a busy or slow PC, and with the normal timeout every new PowerShell was
-     * killed before its first answer, so usage never showed up there at all
-     */
-    private readonly startTimeoutMs = 30_000
+    private readonly timeoutMs = ANSWER_TIMEOUT_MS,
+    private readonly startTimeoutMs = START_TIMEOUT_MS
   ) {}
 
   query(pids: number[]): Promise<ProcRow[]> {

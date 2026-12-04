@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VmUsage } from '@shared/ipc'
-import { cpuPercent, PowerShellQuery, UsageSampler, type ProcessQuery, type ProcRow } from '../src/main/usage'
+import { ANSWER_TIMEOUT_MS, cpuPercent, PowerShellQuery, START_TIMEOUT_MS, UsageSampler, type ProcessQuery, type ProcRow } from '../src/main/usage'
 
 describe('cpuPercent', () => {
   it('is zero on the first sample', () => {
@@ -97,18 +97,18 @@ describe('UsageSampler', () => {
 })
 
 /**
- * The app gives a new PowerShell 30 s to hand back its first answer and replaces it after that,
- * which is right for the app: a desktop that slow has something wrong with it and the next sample
- * tries again. A GitHub Windows runner does go over 30 s, cold, often enough to fail a run, and
- * these tests are about the answers rather than that timeout, so they allow a lot more.
+ * The app replaces a new PowerShell that hasn't answered within START_TIMEOUT_MS, which is right
+ * for the app: a desktop that slow has something wrong with it and the next sample tries again. A
+ * cold GitHub Windows runner does go over it often enough to fail a run, and these tests are about
+ * the answers rather than that timeout, so they allow three times as long.
  */
-const START_MS = 90_000
+const START_MS = START_TIMEOUT_MS * 3
 /** longer than START_MS, so a slow start fails on the assertion and not on the test timing out */
-const TEST_MS = 120_000
+const TEST_MS = START_MS + 30_000
 
 describe.skipIf(process.platform !== 'win32')('PowerShellQuery', () => {
   it('reads CPU time and memory of a real process', async () => {
-    const q = new PowerShellQuery(10_000, START_MS)
+    const q = new PowerShellQuery(ANSWER_TIMEOUT_MS, START_MS)
     try {
       const rows = await q.query([process.pid])
       expect(rows).toHaveLength(1)
@@ -133,7 +133,7 @@ describe.skipIf(process.platform !== 'win32')('PowerShellQuery', () => {
   }, TEST_MS)
 
   it('a closed PowerShell exiting late does not answer the next question', async () => {
-    const q = new PowerShellQuery(10_000, START_MS)
+    const q = new PowerShellQuery(ANSWER_TIMEOUT_MS, START_MS)
     try {
       await q.query([process.pid]) // starts a PowerShell
       q.close() // killed, its exit event comes a bit later
