@@ -96,9 +96,19 @@ describe('UsageSampler', () => {
   })
 })
 
+/**
+ * The app gives a new PowerShell 30 s to hand back its first answer and replaces it after that,
+ * which is right for the app: a desktop that slow has something wrong with it and the next sample
+ * tries again. A GitHub Windows runner does go over 30 s, cold, often enough to fail a run, and
+ * these tests are about the answers rather than that timeout, so they allow a lot more.
+ */
+const START_MS = 90_000
+/** longer than START_MS, so a slow start fails on the assertion and not on the test timing out */
+const TEST_MS = 120_000
+
 describe.skipIf(process.platform !== 'win32')('PowerShellQuery', () => {
   it('reads CPU time and memory of a real process', async () => {
-    const q = new PowerShellQuery()
+    const q = new PowerShellQuery(10_000, START_MS)
     try {
       const rows = await q.query([process.pid])
       expect(rows).toHaveLength(1)
@@ -110,20 +120,20 @@ describe.skipIf(process.platform !== 'win32')('PowerShellQuery', () => {
     } finally {
       q.close()
     }
-  }, 60_000)
+  }, TEST_MS)
 
   it('gives a new PowerShell longer to start than an answer may take', async () => {
     // 1 ms is far too short for any answer, but the first one only has to beat the start timeout
-    const q = new PowerShellQuery(1, 30_000)
+    const q = new PowerShellQuery(1, START_MS)
     try {
       expect(await q.query([process.pid])).toHaveLength(1)
     } finally {
       q.close()
     }
-  }, 60_000)
+  }, TEST_MS)
 
   it('a closed PowerShell exiting late does not answer the next question', async () => {
-    const q = new PowerShellQuery()
+    const q = new PowerShellQuery(10_000, START_MS)
     try {
       await q.query([process.pid]) // starts a PowerShell
       q.close() // killed, its exit event comes a bit later
@@ -132,7 +142,8 @@ describe.skipIf(process.platform !== 'win32')('PowerShellQuery', () => {
     } finally {
       q.close()
     }
-  }, 90_000)
+    // two cold starts in a row
+  }, TEST_MS * 2)
 
   it('gives up on a PowerShell that does not answer in time', async () => {
     const q = new PowerShellQuery(1, 1) // no PowerShell starts in 1 ms
