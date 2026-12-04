@@ -81,10 +81,12 @@ function createWindow(): void {
   // and closing it with only a compact or a profile save going cut that off
   win.on('close', (e) => {
     if (quitting || !backend) return
+    // a question is already up on this window, it gets answered there. This comes first because
+    // the last guest can power itself off while the question is up, and closing the window then
+    // takes the question with it and quits through window-all-closed
+    if (askingAboutWork || askingAboutVms) return e.preventDefault()
     if (backend.runner.runningNames().length === 0 && !hasWork()) return
     e.preventDefault()
-    // a question is already up on this window, it gets answered there
-    if (askingAboutWork || askingAboutVms) return
     // already waiting for the guests or the work: just put the window away again
     if (shuttingDown || endWorkWait) win.hide()
     else if (settings.closeBehavior === 'tray') hideToTray()
@@ -391,7 +393,14 @@ async function shutDownAllAndQuit(): Promise<void> {
       noLink: true
     }
     showWindow()
-    const r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
+    // same as the other questions: closing the window leaves this one up instead of hiding it
+    askingAboutVms = true
+    let r: Electron.MessageBoxReturnValue
+    try {
+      r = mainWindow ? await dialog.showMessageBox(mainWindow, opts) : await dialog.showMessageBox(opts)
+    } finally {
+      askingAboutVms = false
+    }
     if (r.response !== 0) {
       shuttingDown = false
       updateTrayMenu()
