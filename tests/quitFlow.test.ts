@@ -1,0 +1,384 @@
+import { describe, expect, it } from 'vitest'
+import type { CloseBehavior, VmWork } from '@shared/ipc'
+import { QuitFlow, trayMenu, type Question, type QuitHost } from '../src/main/quitFlow'
+
+const KEEP = 'Keep them running in the tray'
+const SHUT = 'Shut down VMs and quit'
+const WAIT = "Quit when it's done"
+const NOW = 'Quit anyway'
+const MORE = 'Wait another minute'
+const FORCE = 'Force off and quit'
+
+class FakeRunner {
+  running = new Set<string>()
+  statuses: Record<string, string> = {}
+  /** guests that ignore the power button, so waitForExit times out */
+  stuck = new Set<string>()
+  calls: string[] = []
+
+  runningNames(): string[] {
+    return [...this.running]
+  }
+  isRunning(name: string): boolean {
+    return this.running.has(name)
+  }
+  state(name: string): { status: string } {
+    return { status: this.statuses[name] ?? 'running' }
+  }
+  async resume(name: string): Promise<void> {
+    this.calls.push(`resume:${name}`)
+    this.statuses[name] = 'running'
+  }
+  async shutdown(name: string): Promise<void> {
+    this.calls.push(`shutdown:${name}`)
+    if (!this.stuck.has(name)) this.running.delete(name)
+  }
+  async waitForExit(name: string): Promise<boolean> {
+    this.calls.push(`wait:${name}`)
+    return !this.running.has(name)
+  }
+}
+
+/** what the answer callback says: the button to click, and the checkbox if there is one */
+type Click = string | { button: string; checked: boolean }
+
+function setup(o: { running?: string[]; statuses?: Record<string, string>; work?: Record<string, VmWork>; closeBehavior?: CloseBehavior; answer?: (q: Question) => Click } = {}) {
+  const runner = new FakeRunner()
+  for (const n of o.running ?? []) runner.running.add(n)
+  Object.assign(runner.statuses, o.statuses ?? {})
+  let work: Record<string, VmWork> = { ...(o.work ?? {}) }
+  const workCbs = new Set<() => void>()
+  const asked: Question[] = []
+  const log: string[] = []
+  let remembered: CloseBehavior | null = null
+  let now = 0
+  const host: QuitHost = {
+    runner,
+    vmWork: () => work,
+    onWork: (cb) => {
+      workCbs.add(cb)
+      return () => workCbs.delete(cb)
+    },
+    ask: async (q) => {
+      asked.push(q)
+      const click = o.answer?.(q) ?? q.buttons[q.cancelId]
+      const button = typeof click === 'string' ? click : click.button
+      const response = q.buttons.indexOf(button)
+      if (response < 0) throw new Error(`no ${button} button in ${q.buttons.join(' / ')}`)
+      return { response, checkboxChecked: typeof click === 'string' ? false : click.checked }
+    },
+    show: () => log.push('show'),
+    hide: () => log.push('hide'),
+    toTray: (announce) => log.push(`toTray:${announce !== false}`),
+    balloon: (b) => log.push(`balloon:${b.title}`),
+    updateTray: () => log.push('updateTray'),
+    quit: () => log.push('quit'),
+    closeBehavior: () => o.closeBehavior ?? 'ask',
+    rememberClose: (b) => {
+      remembered = b
+    },
+    guestBack: async (name) => void log.push(`guestBack:${name}`),
+    now: () => now
+  }
+  const flow = new QuitFlow(host)
+  return {
+    flow,
+    runner,
+    asked,
+    log,
+    get remembered(): CloseBehavior | null {
+      return remembered
+    },
+    titles: (): string[] => asked.map((q) => q.title),
+    /** replaces the work and tells the flow about it, like the IPC layer does */
+    setWork(next: Record<string, VmWork>): void {
+      work = next
+      for (const cb of [...workCbs]) cb()
+    },
+    advance(ms: number): void {
+      now += ms
+    }
+  }
+}
+
+/** lets the pending promises inside the flow run */
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+
+describe('QuitFlow.onClose', () => {
+  it('lets the window close when nothing is running and nothing is working', () => {
+    const t = setup()
+    expect(t.flow.onClose()).toBe(false)
+    expect(t.asked).toEqual([])
+  })
+
+  it('hides to the tray without asking when that is the close behavior', () => {
+    const t = setup({ running: ['win11'], closeBehavior: 'tray' })
+    expect(t.flow.onClose()).toBe(true)
+    expect(t.log).toEqual(['toTray:true'])
+    expect(t.asked).toEqual([])
+  })
+
+  it('asks about running VMs and does nothing on Cancel', async () => {
+    const t = setup({ running: ['win11', 'kali'], answer: () => 'Cancel' })
+    expect(t.flow.onClose()).toBe(true)
+    await settle()
+    expect(t.asked).toHaveLength(1)
+    expect(t.asked[0].message).toBe('win11, kali are still running.')
+    expect(t.asked[0].buttons).toEqual([KEEP, SHUT, 'Cancel'])
+    expect(t.log).not.toContain('quit')
+    expect(t.runner.calls).toEqual([])
+  })
+
+  it("remembers the close behavior when Don't ask again is ticked", async () => {
+    const t = setup({ running: ['win11'], answer: () => ({ button: KEEP, checked: true }) })
+    t.flow.onClose()
+    await settle()
+    expect(t.remembered).toBe('tray')
+    expect(t.log).toContain('toTray:true')
+  })
+
+  it('resumes a paused guest before pressing the power button, then quits', async () => {
+    const t = setup({ running: ['win11', 'kali'], statuses: { kali: 'paused' }, answer: () => SHUT })
+    t.flow.onClose()
+    await settle()
+    expect(t.runner.calls).toEqual(['shutdown:win11', 'resume:kali', 'shutdown:kali', 'wait:win11', 'wait:kali'])
+    expect(t.log).toContain('quit')
+  })
+
+  it('shuts down without asking when the close behavior is quit', async () => {
+    const t = setup({ running: ['win11'], closeBehavior: 'quit' })
+    t.flow.onClose()
+    await settle()
+    expect(t.asked).toEqual([])
+    expect(t.runner.calls).toEqual(['shutdown:win11', 'wait:win11'])
+    expect(t.log).toContain('quit')
+  })
+
+  it('keeps the window and asks only once while a question is open', async () => {
+    let asks = 0
+    const t = setup({
+      running: ['win11'],
+      answer: () => {
+        asks++
+        return 'Cancel'
+      }
+    })
+    expect(t.flow.onClose()).toBe(true)
+    expect(t.flow.onClose()).toBe(true)
+    expect(t.flow.onClose()).toBe(true)
+    await settle()
+    expect(asks).toBe(1)
+    expect(t.log).not.toContain('hide')
+  })
+})
+
+describe('QuitFlow.requestQuit', () => {
+  it('quits right away with nothing running', async () => {
+    const t = setup()
+    await t.flow.requestQuit()
+    expect(t.asked).toEqual([])
+    expect(t.log).toContain('quit')
+  })
+
+  it('asks without the tray option', async () => {
+    const t = setup({ running: ['win11'], answer: () => 'Cancel' })
+    await t.flow.requestQuit()
+    expect(t.asked[0].buttons).toEqual([SHUT, 'Cancel'])
+  })
+
+  it('shows the window instead of a second question', async () => {
+    const t = setup({ running: ['win11'], answer: () => 'Cancel' })
+    const closing = t.flow.onClose()
+    await t.flow.requestQuit()
+    expect(closing).toBe(true)
+    expect(t.asked).toHaveLength(1)
+    expect(t.log.filter((l) => l === 'show').length).toBeGreaterThan(1)
+    await settle()
+  })
+})
+
+describe('QuitFlow work in progress', () => {
+  it('names the work and what quitting loses', async () => {
+    const t = setup({ work: { win11: 'saving', kali: 'compacting' }, answer: () => 'Cancel' })
+    await t.flow.requestQuit()
+    expect(t.asked[0].title).toBe('Still working')
+    expect(t.asked[0].message).toBe('win11 is saving a profile.\nkali is having its disk compacted.')
+    expect(t.asked[0].detail).toContain('no profile is made')
+    expect(t.log).not.toContain('quit')
+  })
+
+  it('quits anyway when asked to, without waiting', async () => {
+    const t = setup({ work: { win11: 'cloning' }, answer: () => NOW })
+    await t.flow.requestQuit()
+    expect(t.log).toContain('quit')
+  })
+
+  it('waits for the work, then quits', async () => {
+    const t = setup({ work: { win11: 'compacting' }, answer: () => WAIT })
+    const quitting = t.flow.requestQuit()
+    await settle()
+    expect(t.flow.waitingForWork).toBe(true)
+    expect(t.log).toContain('balloon:Quitting when the work is done')
+    expect(t.log).not.toContain('quit')
+    t.setWork({})
+    await quitting
+    expect(t.flow.waitingForWork).toBe(false)
+    expect(t.log).toContain('quit')
+  })
+
+  it('does not wait when the work finished while the question was open', async () => {
+    // the work ends with the question still up, so there is nothing left to wait for
+    const t: ReturnType<typeof setup> = setup({
+      work: { win11: 'compacting' },
+      answer: () => {
+        t.setWork({})
+        return WAIT
+      }
+    })
+    await t.flow.requestQuit()
+    expect(t.flow.waitingForWork).toBe(false)
+    expect(t.log).not.toContain('balloon:Quitting when the work is done')
+    expect(t.log).toContain('quit')
+  })
+
+  it("stays when Don't quit is picked in the tray while waiting", async () => {
+    const t = setup({ work: { win11: 'compacting' }, answer: () => WAIT })
+    const quitting = t.flow.requestQuit()
+    await settle()
+    t.flow.endWait(false)
+    await quitting
+    expect(t.flow.waitingForWork).toBe(false)
+    expect(t.log).not.toContain('quit')
+  })
+
+  it('quits now when the tray says so, with the work still running', async () => {
+    const t = setup({ running: [], work: { win11: 'compacting' }, answer: () => WAIT })
+    const quitting = t.flow.requestQuit()
+    await settle()
+    t.flow.endWait(true)
+    await quitting
+    expect(t.log).toContain('quit')
+  })
+
+  it('presses the power button only once a VM has finished its work', async () => {
+    // a profile save started while the question was up: a hibernating guest must not get the
+    // power button in the middle of it
+    const t: ReturnType<typeof setup> = setup({
+      running: ['win11'],
+      answer: () => {
+        t.setWork({ win11: 'saving' })
+        return SHUT
+      }
+    })
+    t.flow.onClose()
+    await settle()
+    expect(t.runner.calls).toEqual([])
+    t.setWork({})
+    await settle()
+    // a save boots the VM again at the end, so it waits for the agent before the power button
+    expect(t.log).toContain('guestBack:win11')
+    expect(t.runner.calls).toEqual(['shutdown:win11', 'wait:win11'])
+    expect(t.log).toContain('quit')
+  })
+})
+
+describe('QuitFlow guests that do not shut down', () => {
+  it('waits another minute and quits when the guest goes away', async () => {
+    const t = setup({
+      running: ['win11'],
+      closeBehavior: 'quit',
+      answer: (q) => {
+        expect(q.title).toBe('Still running')
+        expect(q.message).toBe('win11 has not shut down within a minute.')
+        t.runner.running.delete('win11')
+        return MORE
+      }
+    })
+    t.runner.stuck.add('win11')
+    t.flow.onClose()
+    await settle()
+    expect(t.asked).toHaveLength(1)
+    expect(t.runner.calls).toEqual(['shutdown:win11', 'wait:win11', 'wait:win11'])
+    expect(t.log).toContain('quit')
+  })
+
+  it('counts the real wait, not the number of questions', async () => {
+    const t = setup({
+      running: ['win11', 'kali'],
+      closeBehavior: 'quit',
+      answer: (q) => {
+        if (t.asked.length === 1) {
+          t.advance(4 * 60_000)
+          return MORE
+        }
+        expect(q.message).toBe('win11, kali have not shut down in 4 minutes.')
+        expect(q.detail).toContain('unsaved inside them')
+        return FORCE
+      }
+    })
+    t.runner.stuck.add('win11')
+    t.runner.stuck.add('kali')
+    t.flow.onClose()
+    await settle()
+    expect(t.asked).toHaveLength(2)
+    expect(t.log).toContain('quit')
+  })
+
+  it('stops the quit on Cancel and puts the tray back', async () => {
+    const t = setup({ running: ['win11'], closeBehavior: 'quit', answer: () => 'Cancel' })
+    t.runner.stuck.add('win11')
+    t.flow.onClose()
+    await settle()
+    expect(t.flow.shuttingDown).toBe(false)
+    expect(t.log).not.toContain('quit')
+    expect(t.log.filter((l) => l === 'updateTray').length).toBeGreaterThan(1)
+  })
+})
+
+describe('trayMenu', () => {
+  const base = {
+    names: [] as string[],
+    status: () => 'running',
+    work: {} as Record<string, VmWork>,
+    shuttingDown: false,
+    waitingForWork: false,
+    open: () => undefined,
+    shutDown: () => undefined,
+    forceOff: () => undefined,
+    endWait: () => undefined,
+    quit: () => undefined
+  }
+  const labels = (items: ReturnType<typeof trayMenu>): string[] => items.filter((i) => i.label).map((i) => i.label as string)
+
+  it('says when no VM is running and offers Quit', () => {
+    const items = trayMenu(base)
+    expect(labels(items)).toEqual(['Open Virtual Machine Manager', 'No VMs running', 'Quit'])
+  })
+
+  it('disables Shut down for a VM with work running', () => {
+    const items = trayMenu({ ...base, names: ['win11'], work: { win11: 'saving' } })
+    const vm = items.find((i) => i.label?.startsWith('win11'))
+    expect(vm?.label).toBe('win11 (saving profile)')
+    expect(vm?.submenu?.map((s) => [s.label, s.enabled])).toEqual([
+      ['Shut down', false],
+      ['Force off', undefined]
+    ])
+  })
+
+  it('disables Shut down for a paused VM but keeps Force off', () => {
+    const items = trayMenu({ ...base, names: ['kali'], status: () => 'paused' })
+    const vm = items.find((i) => i.label?.startsWith('kali'))
+    expect(vm?.label).toBe('kali (paused)')
+    expect(vm?.submenu?.[0].enabled).toBe(false)
+  })
+
+  it('replaces Quit with the two ways out of the work wait', () => {
+    const items = trayMenu({ ...base, waitingForWork: true })
+    expect(labels(items)).toEqual(['Quits when the work is done', 'Quit now', "Don't quit", 'Open Virtual Machine Manager', 'No VMs running'])
+  })
+
+  it('says it is shutting down and still offers Quit', () => {
+    const items = trayMenu({ ...base, names: ['win11'], shuttingDown: true })
+    expect(labels(items)).toEqual(['Shutting down, quits when the VMs are off', 'Open Virtual Machine Manager', 'win11 (running)', 'Quit'])
+  })
+})
