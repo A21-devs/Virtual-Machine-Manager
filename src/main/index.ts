@@ -398,16 +398,18 @@ const MINUTE = 60_000
 async function waitForShutdown(names: string[]): Promise<boolean> {
   const runner = backend!.runner
   let waiting = names
-  for (let minutes = 1; ; minutes++) {
+  // real time, not rounds of the question: it counts a question left unanswered for a while too
+  const since = Date.now()
+  for (;;) {
     const done = await Promise.all(waiting.map((n) => runner.waitForExit(n, MINUTE)))
     waiting = waiting.filter((_n, i) => !done[i])
     if (!waiting.length) return true
+    const minutes = Math.max(1, Math.round((Date.now() - since) / MINUTE))
     const opts = {
       type: 'warning' as const,
       title: 'Still running',
       message: `${waiting.join(', ')} ${waiting.length === 1 ? 'has' : 'have'} not shut down ${minutes === 1 ? 'within a minute' : `in ${minutes} minutes`}.`,
-      detail:
-        'A guest installing updates on shutdown can take a few minutes. Force off loses anything unsaved inside it.',
+      detail: `A guest installing updates on shutdown can take a few minutes. Force off loses anything unsaved inside ${waiting.length === 1 ? 'it' : 'them'}.`,
       buttons: [MORE, FORCE, 'Cancel'],
       cancelId: 2,
       defaultId: 0,
