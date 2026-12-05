@@ -29,7 +29,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 - **Live preview:** the Summary tab shows the running VM's screen, refreshed every 2 seconds while the app is in front
 - **CPU and memory:** what each running VM really uses, as a number in the library and with two-minute graphs on the Summary tab
 - **Closing with VMs running:** the app asks whether to keep them running in the tray or shut them down cleanly and quit, and can remember the answer. The tray icon lists running VMs with Shut down and Force off
-- **Quitting mid-work:** a profile save or a clone, compact or disk grow isn't cut off without asking. Quit can wait for it to finish, then quits. If the app is stopped anyway, the next start deletes half-written copies and puts an unfinished linked clone back the way it was
+- **Quitting mid-work:** a profile save or a clone, compact or disk grow isn't cut off without asking. Quit can wait for it to finish, then quits. If the app is stopped anyway, the next start deletes half-written copies and sorts out an unfinished linked clone so the original VM keeps its disk
 
 **Save your place**
 - **Save state:** close a VM and pick up where you left off next time you power it on. With WHPX the guest hibernates itself (one-time setup in the guest); without it, QEMU writes RAM and disk into the qcow2 ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Save-state-and-profiles))
