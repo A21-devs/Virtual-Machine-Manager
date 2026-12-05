@@ -63,8 +63,8 @@ const cutOff: Record<VmWork, string> = {
   saving: 'no profile is made and the VM is not started again',
   launching: 'the VM may be rolled back to the profile without being started',
   removing: 'the profile may not be deleted',
-  cloning: 'the unfinished copy of the disk stays in the disks folder',
-  compacting: 'the unfinished compacted copy stays next to the disk until the next compact',
+  cloning: 'the unfinished copy of the disk is deleted the next time the app starts',
+  compacting: 'the unfinished compacted copy is deleted the next time the app starts',
   growing: 'the disk may not get its new size'
 }
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig, type PortForward } from '@shared/config'
-import { CLONE_SUFFIX, COMPACT_SUFFIX, removeUnfinishedDisks, shiftForwards } from '../src/main/disks'
+import { CLONE_SUFFIX, COMPACT_SUFFIX, removeUnfinishedCompacts, removeUnfinishedDisks, shiftForwards } from '../src/main/disks'
 import { suggestCloneName } from '../src/renderer/src/components/CloneDialog'
 
 const withFwd = (name: string, forwards: PortForward[]) => ({ ...defaultConfig(name, 'C:\\VMs\\disks'), forwards })
@@ -65,5 +65,37 @@ describe('removeUnfinishedDisks', () => {
 
   it('copes with a missing folder', () => {
     expect(removeUnfinishedDisks(join(dir, 'nope'))).toEqual([])
+  })
+})
+
+describe('removeUnfinishedCompacts', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'vmm-elsewhere-'))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it("removes a VM's own compact file next to a disk outside the disks folder", () => {
+    const disk = join(dir, 'Parrot.qcow2')
+    writeFileSync(disk, 'disk')
+    writeFileSync(`${disk}${COMPACT_SUFFIX}`, 'half a compact')
+    // another program's files in the same folder, and a compact file of a disk no VM uses
+    writeFileSync(join(dir, 'notes.txt'), 'not ours')
+    writeFileSync(join(dir, `other.qcow2${COMPACT_SUFFIX}`), 'no VM points here')
+    const cfg = { ...defaultConfig('Parrot', dir), diskPath: disk }
+    expect(removeUnfinishedCompacts([cfg])).toEqual([`${disk}${COMPACT_SUFFIX}`])
+    expect(readdirSync(dir).sort()).toEqual(['Parrot.qcow2', 'notes.txt', `other.qcow2${COMPACT_SUFFIX}`])
+  })
+
+  it('catches a disk not named .qcow2, which the folder scan skips', () => {
+    const disk = join(dir, 'legacy.img')
+    writeFileSync(`${disk}${COMPACT_SUFFIX}`, 'half a compact')
+    expect(removeUnfinishedDisks(dir)).toEqual([])
+    expect(removeUnfinishedCompacts([{ ...defaultConfig('legacy', dir), diskPath: disk }])).toEqual([`${disk}${COMPACT_SUFFIX}`])
+  })
+
+  it('does nothing when there is no leftover', () => {
+    const cfg = { ...defaultConfig('Kali', dir), diskPath: join(dir, 'Kali.qcow2') }
+    expect(removeUnfinishedCompacts([cfg])).toEqual([])
   })
 })
