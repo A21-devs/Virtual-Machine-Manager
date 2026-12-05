@@ -1,5 +1,5 @@
-import { chmodSync, existsSync, readdirSync, renameSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { validateVmName, type PortForward, type VmConfig } from '@shared/config'
 import type { DataPaths } from './paths'
 import type { ImgSnapshot } from './qemuImg'
@@ -14,6 +14,18 @@ const GB = 1024 ** 3
  */
 export const CLONE_SUFFIX = '.vmm-clone'
 export const COMPACT_SUFFIX = '.compact.tmp'
+/** a linked clone being set up, see recoverLinkedClones */
+export const LINK_SUFFIX = '.vmm-linking'
+
+/** What a linked clone writes down before it moves the source's disk out of the way. */
+interface LinkMarker {
+  /** the source VM's disk, which becomes an overlay */
+  diskPath: string
+  /** where the source's disk was moved to, the shared base */
+  base: string
+  /** the new VM's overlay */
+  target: string
+}
 
 /**
  * Deletes the clone and compact files the app was writing when it last stopped, so a Quit
@@ -62,6 +74,59 @@ export function removeUnfinishedCompacts(configs: VmConfig[]): string[] {
     }
   }
   return removed
+}
+
+/**
+ * Finishes or undoes linked clones the app was stopped in the middle of. A linked clone moves
+ * the source's disk to the base before it creates the overlays, and cut off in between, the
+ * source VM points at a disk that isn't there: its next Power on would make a blank one. Each
+ * clone leaves a marker in the disks folder until it is done, so this knows which base is whose.
+ *
+ * - source disk missing: move the base back, the clone never happened
+ * - source overlay there: the source works on top of the base, so make the base read-only like a
+ *   finished clone does, and drop the new VM's overlay if no VM got saved with it
+ *
+ * Call it at startup before any VM can start. Returns what it did, for the log.
+ */
+export function recoverLinkedClones(disksDir: string, library: VmConfig[]): string[] {
+  let names: string[]
+  try {
+    names = readdirSync(disksDir).filter((f) => f.toLowerCase().endsWith(LINK_SUFFIX))
+  } catch {
+    return [] // folder missing
+  }
+  const done: string[] = []
+  for (const f of names) {
+    const file = join(disksDir, f)
+    let m: LinkMarker
+    try {
+      m = JSON.parse(readFileSync(file, 'utf8')) as LinkMarker
+      if (typeof m.diskPath !== 'string' || typeof m.base !== 'string' || typeof m.target !== 'string') throw new Error('bad marker')
+    } catch {
+      continue // not one we can read: leave it rather than guess
+    }
+    try {
+      if (!existsSync(m.diskPath)) {
+        if (existsSync(m.base)) {
+          renameSync(m.base, m.diskPath)
+          done.push(`moved ${m.base} back to ${m.diskPath}`)
+        }
+        tryRemove(m.target) // an overlay is only made after the source's, so this is a no-op
+      } else {
+        if (existsSync(m.base)) chmodSync(m.base, 0o444)
+        // Windows paths ignore case, and a config may spell the folder differently
+        const same = (p: string) => resolve(p).toLowerCase() === resolve(m.target).toLowerCase()
+        if (existsSync(m.target) && !library.some((c) => same(c.diskPath))) {
+          tryRemove(m.target)
+          done.push(`removed ${m.target}, a linked clone that was never saved`)
+        }
+      }
+      rmSync(file)
+    } catch {
+      // the base is in use or can't be moved: keep the marker and try again at the next start
+    }
+  }
+  return done
 }
 
 function needOff(runner: VmRunner, cfg: VmConfig, what: string): void {
@@ -134,7 +199,9 @@ export function shiftForwards(forwards: PortForward[], others: VmConfig[]): Port
  * Full clone: an independent copy of the disk.
  * Linked clone: both VMs become thin overlays on a shared read-only base, so the copy
  * takes seconds and almost no space. The source's current disk turns into that base.
- * `library` is every VM, the source included.
+ * `library` is every VM, the source included. `save` stores the new VM's config and returns it
+ * as stored; it runs before a linked clone's marker is removed, so a stop in between still gets
+ * the unused overlay cleaned up.
  */
 export async function cloneVm(
   runner: VmRunner,
@@ -142,7 +209,8 @@ export async function cloneVm(
   cfg: VmConfig,
   newName: string,
   linked: boolean,
-  library: VmConfig[]
+  library: VmConfig[],
+  save: (copy: VmConfig) => VmConfig = (c) => c
 ): Promise<VmConfig> {
   const name = newName.trim()
   const err = validateVmName(name)
@@ -155,6 +223,7 @@ export async function cloneVm(
   if (existsSync(target)) throw new Error(`${target} already exists`)
 
   const img = runner.img()
+  let marker: string | null = null
   if (!linked) {
     // written under a name no VM can use, so a copy the app is killed in the middle of is
     // recognisable as ours and cleaned up at the next start instead of looking like a real disk
@@ -174,7 +243,15 @@ export async function cloneVm(
       throw new Error(`A linked clone freezes the current disk as a shared base, and this VM's ${what} would be stuck inside it. Delete them first, or make a full clone.`)
     }
     const base = cfg.diskPath.replace(/\.qcow2$/i, '') + `.base-${Date.now().toString(36)}.qcow2`
-    renameSync(cfg.diskPath, base)
+    // written first, so a clone the app is stopped in the middle of can be put right at the next start
+    marker = join(paths.disks, `${basename(base)}${LINK_SUFFIX}`)
+    writeFileSync(marker, JSON.stringify({ diskPath: cfg.diskPath, base, target } satisfies LinkMarker))
+    try {
+      renameSync(cfg.diskPath, base)
+    } catch (e) {
+      tryRemove(marker)
+      throw e
+    }
     try {
       await img.createOverlay(cfg.diskPath, base)
       await img.createOverlay(target, base)
@@ -184,16 +261,20 @@ export async function cloneVm(
       try {
         renameSync(base, cfg.diskPath) // put the original back
       } catch {
-        // the overlay is still in the way: say where the disk went rather than hide it
+        // the overlay is still in the way: say where the disk went rather than hide it. The marker
+        // stays, so the next start tries the move again
         const why = e instanceof Error ? e.message : String(e)
         throw new Error(`${why}
 
 The original disk is at ${base}. Move it back to ${cfg.diskPath} before starting ${cfg.name}.`)
       }
+      tryRemove(marker)
       throw e
     }
     // the base must never change again or both overlays break
     chmodSync(base, 0o444)
   }
-  return { ...cfg, name, diskPath: target, forwards: shiftForwards(cfg.forwards, library), autostart: false, resumeLast: false }
+  const saved = save({ ...cfg, name, diskPath: target, forwards: shiftForwards(cfg.forwards, library), autostart: false, resumeLast: false })
+  if (marker) tryRemove(marker)
+  return saved
 }
