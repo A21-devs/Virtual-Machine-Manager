@@ -282,6 +282,55 @@ describe('QuitFlow work in progress', () => {
   })
 })
 
+describe('QuitFlow after Quit anyway', () => {
+  it('presses the power button right away on a VM whose work was abandoned', async () => {
+    const t = setup({ running: ['win11'], work: { win11: 'saving' }, answer: (q) => (q.title === 'Still working' ? NOW : SHUT) })
+    await t.flow.requestQuit()
+    // the save is still going, and nothing waits for it
+    expect(t.titles()).toEqual(['Still working', 'VMs are still running'])
+    expect(t.log).not.toContain('guestBack:win11')
+    expect(t.runner.calls).toEqual(['shutdown:win11', 'wait:win11'])
+    expect(t.log).toContain('quit')
+  })
+
+  it('does the same when closing the window with the quit close behavior', async () => {
+    const t = setup({ running: ['win11'], work: { win11: 'compacting' }, closeBehavior: 'quit', answer: () => NOW })
+    t.flow.onClose()
+    await settle()
+    expect(t.runner.calls).toEqual(['shutdown:win11', 'wait:win11'])
+    expect(t.log).toContain('quit')
+  })
+
+  it('still waits for work on another VM that started after the question', async () => {
+    const t: ReturnType<typeof setup> = setup({
+      running: ['win11', 'kali'],
+      work: { win11: 'saving' },
+      answer: (q) => {
+        if (q.title === 'Still working') return NOW
+        t.setWork({ win11: 'saving', kali: 'removing' })
+        return SHUT
+      }
+    })
+    const quitting = t.flow.requestQuit()
+    await settle()
+    expect(t.runner.calls).toEqual(['shutdown:win11'])
+    t.setWork({ win11: 'saving' })
+    await quitting
+    expect(t.runner.calls).toContain('shutdown:kali')
+    expect(t.log).toContain('quit')
+  })
+
+  it('treats Quit now in the tray like Quit anyway', async () => {
+    const t = setup({ running: ['win11'], work: { win11: 'compacting' }, answer: (q) => (q.title === 'Still working' ? WAIT : SHUT) })
+    const quitting = t.flow.requestQuit()
+    await settle()
+    t.flow.endWait(true)
+    await quitting
+    expect(t.runner.calls).toEqual(['shutdown:win11', 'wait:win11'])
+    expect(t.log).toContain('quit')
+  })
+})
+
 describe('QuitFlow guests that do not shut down', () => {
   it('waits another minute and quits when the guest goes away', async () => {
     const t = setup({
