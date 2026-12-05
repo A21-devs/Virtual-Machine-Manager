@@ -474,6 +474,9 @@ describe('QuitFlow guests that do not shut down', () => {
     await settle()
     expect(t.asked[0].detail).not.toContain('already asked')
     expect(t.asked[0].detail).toContain("couldn't reach win11")
+    // another minute can't help, so it isn't offered
+    expect(t.asked[0].buttons).toEqual([FORCE, STAY])
+    expect(t.asked[0].buttons[t.asked[0].cancelId]).toBe(STAY)
   })
 
   it('names nothing as off when every guest is still up', async () => {

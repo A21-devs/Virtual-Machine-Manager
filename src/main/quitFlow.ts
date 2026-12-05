@@ -341,8 +341,9 @@ export class QuitFlow {
         ]
           .filter(Boolean)
           .join('\n\n'),
-        buttons: [MORE, FORCE, STAY],
-        cancelId: 2,
+        // waiting longer only helps a guest that got the power button
+        buttons: asked.length ? [MORE, FORCE, STAY] : [FORCE, STAY],
+        cancelId: asked.length ? 2 : 1,
         defaultId: 0,
         noLink: true
       })
