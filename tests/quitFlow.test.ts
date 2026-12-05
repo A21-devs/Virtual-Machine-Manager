@@ -15,6 +15,8 @@ class FakeRunner {
   statuses: Record<string, string> = {}
   /** guests that ignore the power button, so waitForExit times out */
   stuck = new Set<string>()
+  /** guests whose QMP connection is gone, so the power button can't be pressed */
+  unreachable = new Set<string>()
   calls: string[] = []
   /** VMs the flow has said must not be started again */
   held = new Set<string>()
@@ -33,6 +35,7 @@ class FakeRunner {
     this.statuses[name] = 'running'
   }
   async shutdown(name: string): Promise<void> {
+    if (this.unreachable.has(name)) throw new Error('QMP is not connected')
     this.calls.push(`shutdown:${name}`)
     if (!this.stuck.has(name)) this.running.delete(name)
   }
@@ -449,6 +452,28 @@ describe('QuitFlow guests that do not shut down', () => {
     expect(q.buttons[q.cancelId]).toBe(STAY)
     expect(q.detail).toMatch(/^kali, debian are already off\./)
     expect(q.detail).toContain('the guest was already asked to shut down')
+  })
+
+  it("doesn't say a guest it couldn't reach was asked to shut down", async () => {
+    const t = setup({ running: ['win11', 'kali'], closeBehavior: 'quit', answer: () => STAY })
+    t.runner.stuck.add('win11')
+    t.runner.stuck.add('kali')
+    t.runner.unreachable.add('kali')
+    t.flow.onClose()
+    await settle()
+    const detail = t.asked[0].detail ?? ''
+    expect(detail).toContain('but win11 was already asked to shut down')
+    expect(detail).toContain("The app couldn't reach kali to ask it to shut down, so it won't turn off by itself.")
+  })
+
+  it('leaves out the asked sentence when no guest could be reached', async () => {
+    const t = setup({ running: ['win11'], closeBehavior: 'quit', answer: () => STAY })
+    t.runner.stuck.add('win11')
+    t.runner.unreachable.add('win11')
+    t.flow.onClose()
+    await settle()
+    expect(t.asked[0].detail).not.toContain('already asked')
+    expect(t.asked[0].detail).toContain("couldn't reach win11")
   })
 
   it('names nothing as off when every guest is still up', async () => {
