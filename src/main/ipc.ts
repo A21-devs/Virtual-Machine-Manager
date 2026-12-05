@@ -5,7 +5,7 @@ import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
 import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
-import { cloneVm, compactDisk, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk } from './disks'
+import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk } from './disks'
 import { runAutostart } from './autostart'
 import { GuestSetupServer } from './guestSetup'
 import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
@@ -68,6 +68,9 @@ export function registerIpc(ctx: IpcContext): Backend {
   // the same for a clone or a compact the app was quit in the middle of, which can be tens of GB
   const halfDisks = [...removeUnfinishedDisks(paths.disks), ...removeUnfinishedCompacts(listConfigs(paths))]
   if (halfDisks.length) console.log(`removed unfinished disk files: ${halfDisks.join(', ')}`)
+  // and a linked clone stopped between moving the source's disk and making the overlays
+  const relinked = recoverLinkedClones(paths.disks, listConfigs(paths))
+  if (relinked.length) console.log(`put right unfinished linked clones: ${relinked.join('; ')}`)
 
   // new or removed ISOs show up without restarting the app
   const stopIsoWatch = watchFolder(paths.isos, () => send('host:changed'))
@@ -179,8 +182,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   ipcMain.handle('clone', async (_e, name: string, newName: unknown, linked: unknown) => {
     if (typeof newName !== 'string') throw new Error('Name is required')
     return withDiskWork(name, 'cloning', async () => {
-      const copy = await cloneVm(runner, paths, byName(name), newName, linked === true, listConfigs(paths))
-      return saveConfig(paths, copy)
+      return cloneVm(runner, paths, byName(name), newName, linked === true, listConfigs(paths), (copy) => saveConfig(paths, copy))
     })
   })
 

@@ -1,9 +1,11 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig, type PortForward } from '@shared/config'
-import { CLONE_SUFFIX, COMPACT_SUFFIX, removeUnfinishedCompacts, removeUnfinishedDisks, shiftForwards } from '../src/main/disks'
+import { CLONE_SUFFIX, COMPACT_SUFFIX, LINK_SUFFIX, cloneVm, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, shiftForwards } from '../src/main/disks'
+import { dataPaths } from '../src/main/paths'
+import type { VmRunner } from '../src/main/vmRunner'
 import { suggestCloneName } from '../src/renderer/src/components/CloneDialog'
 
 const withFwd = (name: string, forwards: PortForward[]) => ({ ...defaultConfig(name, 'C:\\VMs\\disks'), forwards })
@@ -97,5 +99,119 @@ describe('removeUnfinishedCompacts', () => {
   it('does nothing when there is no leftover', () => {
     const cfg = { ...defaultConfig('Kali', dir), diskPath: join(dir, 'Kali.qcow2') }
     expect(removeUnfinishedCompacts([cfg])).toEqual([])
+  })
+})
+
+describe('linked clone cut off mid-way', () => {
+  let root: string
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'vmm-link-'))
+  })
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  /** a runner whose qemu-img makes overlays as plain files, or never finishes the second one */
+  function fakeRunner(o: { hangOn?: number } = {}): VmRunner {
+    let made = 0
+    const img = {
+      info: async () => ({ snapshots: [], virtualBytes: 0, actualBytes: 0, backingFile: null }),
+      createOverlay: (file: string) => {
+        made++
+        // the app going away mid-clone: the promise never settles and nothing after it runs
+        if (made === o.hangOn) {
+          writeFileSync(file, 'half an overlay') // what a killed qemu-img leaves behind
+          return new Promise<void>(() => undefined)
+        }
+        writeFileSync(file, 'overlay')
+        return Promise.resolve()
+      }
+    }
+    return { isRunning: () => false, img: () => img } as unknown as VmRunner
+  }
+
+  const markers = (dir: string) => readdirSync(dir).filter((f) => f.endsWith(LINK_SUFFIX))
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+
+  it('moves the disk back when the app stopped before the overlays', async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    void cloneVm(fakeRunner({ hangOn: 1 }), paths, src, 'Kali copy', true, [src])
+    await settle()
+    // where the app stopped: the source's disk is gone, the base and the marker are there
+    expect(existsSync(src.diskPath)).toBe(false)
+    expect(markers(paths.disks)).toHaveLength(1)
+    const done = recoverLinkedClones(paths.disks, [src])
+    expect(done[0]).toMatch(/^moved .*\.base-.*\.qcow2 back to /)
+    expect(existsSync(src.diskPath)).toBe(true)
+    expect(readdirSync(paths.disks)).toEqual(['Kali.qcow2'])
+  })
+
+  it('never takes a half-written source overlay for a finished one', async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    void cloneVm(fakeRunner({ hangOn: 1 }), paths, src, 'Kali copy', true, [src])
+    await settle()
+    // qemu-img was in the middle of the source's overlay: it is under its temporary name
+    expect(existsSync(`${src.diskPath}${CLONE_SUFFIX}`)).toBe(true)
+    expect(existsSync(src.diskPath)).toBe(false)
+    recoverLinkedClones(paths.disks, [src])
+    expect(readdirSync(paths.disks)).toEqual(['Kali.qcow2'])
+  })
+
+  it('drops a half-written new overlay too', async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    void cloneVm(fakeRunner({ hangOn: 2 }), paths, src, 'Kali copy', true, [src])
+    await settle()
+    expect(existsSync(join(paths.disks, `Kali copy.qcow2${CLONE_SUFFIX}`))).toBe(true)
+    recoverLinkedClones(paths.disks, [src])
+    const base = readdirSync(paths.disks).find((f) => f.includes('.base-'))!
+    expect(readdirSync(paths.disks).sort()).toEqual([base, 'Kali.qcow2'].sort())
+  })
+
+  it('keeps a source overlay, locks the base and drops the unsaved new overlay', async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    // both overlays made, then the app stopped before the new VM's config was saved
+    await expect(
+      cloneVm(fakeRunner(), paths, src, 'Kali copy', true, [src], () => {
+        throw new Error('stopped here')
+      })
+    ).rejects.toThrow('stopped here')
+    expect(existsSync(join(paths.disks, 'Kali copy.qcow2'))).toBe(true)
+    expect(markers(paths.disks)).toHaveLength(1)
+    const done = recoverLinkedClones(paths.disks, [src])
+    expect(done).toEqual([`removed ${join(paths.disks, 'Kali copy.qcow2')}, a linked clone that was never saved`])
+    const base = readdirSync(paths.disks).find((f) => f.includes('.base-'))!
+    expect(readdirSync(paths.disks).sort()).toEqual([base, 'Kali.qcow2'].sort())
+    // read-only, like a finished clone leaves it
+    expect(statSync(join(paths.disks, base)).mode & 0o200).toBe(0)
+  })
+
+  it('leaves a clone whose config was saved alone, and removes its marker once saved', async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    let markerAtSave = 0
+    const copy = await cloneVm(fakeRunner(), paths, src, 'Kali copy', true, [src], (c) => {
+      markerAtSave = markers(paths.disks).length
+      return c
+    })
+    // the marker is still there while the config is saved, and gone after
+    expect(markerAtSave).toBe(1)
+    expect(markers(paths.disks)).toEqual([])
+    expect(recoverLinkedClones(paths.disks, [src, copy])).toEqual([])
+    expect(existsSync(copy.diskPath)).toBe(true)
+  })
+
+  it('leaves a marker it cannot read and copes with a missing folder', () => {
+    const paths = dataPaths(root)
+    writeFileSync(join(paths.disks, `x.base-1.qcow2${LINK_SUFFIX}`), 'not json')
+    expect(recoverLinkedClones(paths.disks, [])).toEqual([])
+    expect(markers(paths.disks)).toHaveLength(1)
+    expect(recoverLinkedClones(join(root, 'nope'), [])).toEqual([])
   })
 })
