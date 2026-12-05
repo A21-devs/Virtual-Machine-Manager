@@ -83,8 +83,9 @@ export function removeUnfinishedCompacts(configs: VmConfig[]): string[] {
  * clone leaves a marker in the disks folder until it is done, so this knows which base is whose.
  *
  * - source disk missing: move the base back, the clone never happened
- * - source overlay there: the source works on top of the base, so make the base read-only like a
- *   finished clone does, and drop the new VM's overlay if no VM got saved with it
+ * - source overlay there (always a whole one, it is renamed into place): the source works on top
+ *   of the base, so make the base read-only like a finished clone does, and drop the new VM's
+ *   overlay if no VM got saved with it
  *
  * Call it at startup before any VM can start. Returns what it did, for the log.
  */
@@ -106,6 +107,8 @@ export function recoverLinkedClones(disksDir: string, library: VmConfig[]): stri
       continue // not one we can read: leave it rather than guess
     }
     try {
+      // half-written overlays, see cloneVm. The disks folder scan gets the new VM's, not the source's
+      for (const f of [m.diskPath, m.target]) tryRemove(`${f}${CLONE_SUFFIX}`)
       if (!existsSync(m.diskPath)) {
         if (existsSync(m.base)) {
           renameSync(m.base, m.diskPath)
@@ -252,12 +255,21 @@ export async function cloneVm(
       tryRemove(marker)
       throw e
     }
+    // each overlay is written under a temporary name and renamed into place, so a file at either
+    // path is always a whole overlay. qemu-img killed mid-write would otherwise leave half of one
+    // where recoverLinkedClones takes it for finished. The overlay stores the base's path, not its own
+    const overlay = async (file: string) => {
+      await img.createOverlay(`${file}${CLONE_SUFFIX}`, base)
+      renameSync(`${file}${CLONE_SUFFIX}`, file)
+    }
     try {
-      await img.createOverlay(cfg.diskPath, base)
-      await img.createOverlay(target, base)
+      await overlay(cfg.diskPath)
+      await overlay(target)
     } catch (e) {
-      tryRemove(target)
-      tryRemove(cfg.diskPath)
+      for (const f of [target, cfg.diskPath]) {
+        tryRemove(`${f}${CLONE_SUFFIX}`)
+        tryRemove(f)
+      }
       try {
         renameSync(base, cfg.diskPath) // put the original back
       } catch {

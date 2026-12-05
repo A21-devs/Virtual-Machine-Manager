@@ -117,7 +117,10 @@ describe('linked clone cut off mid-way', () => {
       createOverlay: (file: string) => {
         made++
         // the app going away mid-clone: the promise never settles and nothing after it runs
-        if (made === o.hangOn) return new Promise<void>(() => undefined)
+        if (made === o.hangOn) {
+          writeFileSync(file, 'half an overlay') // what a killed qemu-img leaves behind
+          return new Promise<void>(() => undefined)
+        }
         writeFileSync(file, 'overlay')
         return Promise.resolve()
       }
@@ -141,6 +144,31 @@ describe('linked clone cut off mid-way', () => {
     expect(done[0]).toMatch(/^moved .*\.base-.*\.qcow2 back to /)
     expect(existsSync(src.diskPath)).toBe(true)
     expect(readdirSync(paths.disks)).toEqual(['Kali.qcow2'])
+  })
+
+  it('never takes a half-written source overlay for a finished one', async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    void cloneVm(fakeRunner({ hangOn: 1 }), paths, src, 'Kali copy', true, [src])
+    await settle()
+    // qemu-img was in the middle of the source's overlay: it is under its temporary name
+    expect(existsSync(`${src.diskPath}${CLONE_SUFFIX}`)).toBe(true)
+    expect(existsSync(src.diskPath)).toBe(false)
+    recoverLinkedClones(paths.disks, [src])
+    expect(readdirSync(paths.disks)).toEqual(['Kali.qcow2'])
+  })
+
+  it('drops a half-written new overlay too', async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    void cloneVm(fakeRunner({ hangOn: 2 }), paths, src, 'Kali copy', true, [src])
+    await settle()
+    expect(existsSync(join(paths.disks, `Kali copy.qcow2${CLONE_SUFFIX}`))).toBe(true)
+    recoverLinkedClones(paths.disks, [src])
+    const base = readdirSync(paths.disks).find((f) => f.includes('.base-'))!
+    expect(readdirSync(paths.disks).sort()).toEqual([base, 'Kali.qcow2'].sort())
   })
 
   it('keeps a source overlay, locks the base and drops the unsaved new overlay', async () => {
