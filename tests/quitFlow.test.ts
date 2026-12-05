@@ -15,6 +15,8 @@ class FakeRunner {
   /** guests that ignore the power button, so waitForExit times out */
   stuck = new Set<string>()
   calls: string[] = []
+  /** VMs the flow has said must not be started again */
+  held = new Set<string>()
 
   runningNames(): string[] {
     return [...this.running]
@@ -36,6 +38,10 @@ class FakeRunner {
   async waitForExit(name: string): Promise<boolean> {
     this.calls.push(`wait:${name}`)
     return !this.running.has(name)
+  }
+  holdStarts(name: string, hold: boolean): void {
+    if (hold) this.held.add(name)
+    else this.held.delete(name)
   }
 }
 
@@ -318,6 +324,55 @@ describe('QuitFlow after Quit anyway', () => {
     await quitting
     expect(t.runner.calls).toContain('shutdown:kali')
     expect(t.log).toContain('quit')
+  })
+
+  it('keeps an abandoned save from starting the VM again during the quit', async () => {
+    const t = setup({ running: ['win11'], work: { win11: 'saving' }, answer: (q) => (q.title === 'Still working' ? NOW : SHUT) })
+    await t.flow.requestQuit()
+    expect([...t.runner.held]).toEqual(['win11'])
+  })
+
+  it('lets go of the hold when the quit is cancelled', async () => {
+    const t = setup({ running: ['win11'], work: { win11: 'saving' }, answer: (q) => (q.title === 'Still working' ? NOW : 'Cancel') })
+    await t.flow.requestQuit()
+    expect(t.log).not.toContain('quit')
+    expect([...t.runner.held]).toEqual([])
+  })
+
+  it('lets go of the hold when the VMs are kept running in the tray', async () => {
+    const t = setup({ running: ['win11'], work: { win11: 'saving' }, answer: (q) => (q.title === 'Still working' ? NOW : KEEP) })
+    t.flow.onClose()
+    await settle()
+    expect(t.log).toContain('toTray:true')
+    expect([...t.runner.held]).toEqual([])
+  })
+
+  it('lets go of the hold on Cancel in the Force off question', async () => {
+    const t = setup({ running: ['win11'], work: { win11: 'saving' }, answer: (q) => (q.title === 'Still working' ? NOW : q.title === 'Still running' ? 'Cancel' : SHUT) })
+    t.runner.stuck.add('win11')
+    await t.flow.requestQuit()
+    expect(t.titles()).toContain('Still running')
+    expect([...t.runner.held]).toEqual([])
+  })
+
+  it('only counts the work the question named as abandoned', async () => {
+    const t: ReturnType<typeof setup> = setup({
+      running: ['win11', 'kali'],
+      work: { win11: 'saving' },
+      answer: (q) => {
+        if (q.title !== 'Still working') return SHUT
+        // kali starts deleting a profile while the question is open
+        t.setWork({ win11: 'saving', kali: 'removing' })
+        return NOW
+      }
+    })
+    const quitting = t.flow.requestQuit()
+    await settle()
+    expect([...t.runner.held]).toEqual(['win11'])
+    expect(t.runner.calls).toEqual(['shutdown:win11'])
+    t.setWork({ win11: 'saving' })
+    await quitting
+    expect(t.runner.calls).toContain('shutdown:kali')
   })
 
   it('treats Quit now in the tray like Quit anyway', async () => {

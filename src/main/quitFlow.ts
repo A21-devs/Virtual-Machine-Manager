@@ -26,6 +26,8 @@ export interface QuitRunner {
   resume(name: string): Promise<unknown>
   shutdown(name: string): Promise<unknown>
   waitForExit(name: string, timeoutMs: number): Promise<boolean>
+  /** while held, the VM can't be started (by unfinished work the quit no longer waits for) */
+  holdStarts(name: string, hold: boolean): void
 }
 
 /** What the quit flow needs from the app around it: the window, the tray and the dialogs. */
@@ -136,7 +138,7 @@ export class QuitFlow {
     if (!abandoned) return
     if (host.runner.runningNames().length === 0) return host.quit()
     host.show()
-    await this.askAndQuit(false, abandoned)
+    if (!(await this.askAndQuit(false, abandoned))) this.release(abandoned)
   }
 
   /** closing the window when it doesn't go to the tray */
@@ -146,7 +148,7 @@ export class QuitFlow {
     if (!abandoned) return
     if (host.runner.runningNames().length === 0) return host.quit()
     if (host.closeBehavior() === 'quit') return this.shutDownAllAndQuit(abandoned)
-    await this.askAndQuit(true, abandoned)
+    if (!(await this.askAndQuit(true, abandoned))) this.release(abandoned)
   }
 
   private hasWork(): boolean {
@@ -184,7 +186,8 @@ export class QuitFlow {
       defaultId: 0,
       noLink: true
     })
-    if (choice === NOW) return this.workingNames()
+    // only the VMs the question named: work that started while it was up wasn't asked about
+    if (choice === NOW) return this.abandon(new Set(work.map(([n]) => n)))
     if (choice !== WAIT) return false
     // the work may have finished while the question was up
     if (!this.hasWork()) return NONE
@@ -196,11 +199,21 @@ export class QuitFlow {
     const quit = await this.allWorkDone()
     if (!quit) return false
     // Quit now in the tray leaves whatever is still running unfinished
-    return this.workingNames()
+    return this.abandon(new Set(Object.keys(host.vmWork())))
   }
 
-  private workingNames(): Abandoned {
-    return new Set(Object.keys(this.host.vmWork()))
+  /**
+   * The quit no longer waits for these VMs' work, which keeps running until the app is gone. A
+   * session save boots the guest again at its end, only for the quit to kill it, so hold that off.
+   */
+  private abandon(names: Abandoned): Abandoned {
+    for (const n of names) this.host.runner.holdStarts(n, true)
+    return names
+  }
+
+  /** the quit didn't happen after all, the abandoned work may finish normally again */
+  private release(names: Abandoned): void {
+    for (const n of names) this.host.runner.holdStarts(n, false)
   }
 
   /** resolves true once no VM has work running or Quit now was picked in the tray, false for Don't quit */
@@ -220,9 +233,10 @@ export class QuitFlow {
     })
   }
 
-  private async askAndQuit(fromClose: boolean, abandoned: Abandoned): Promise<void> {
+  /** true once the app is on its way out (shutting down the VMs), false if it stays */
+  private async askAndQuit(fromClose: boolean, abandoned: Abandoned): Promise<boolean> {
     const host = this.host
-    if (this.shutting || this.asking) return
+    if (this.shutting || this.asking) return false
     // after Quit when it's done the window is in the tray
     host.show()
     const names = host.runner.runningNames()
@@ -243,8 +257,13 @@ export class QuitFlow {
     if (checked && (choice === KEEP || choice === SHUT)) {
       host.rememberClose(choice === KEEP ? 'tray' : 'quit')
     }
-    if (choice === KEEP) return host.toTray()
-    if (choice === SHUT) return this.shutDownAllAndQuit(abandoned)
+    if (choice === SHUT) {
+      // it lets go of the abandoned VMs itself if the quit is cancelled later on
+      await this.shutDownAllAndQuit(abandoned)
+      return true
+    }
+    if (choice === KEEP) host.toTray()
+    return false
   }
 
   private async shutDownAllAndQuit(abandoned: Abandoned): Promise<void> {
@@ -275,7 +294,7 @@ export class QuitFlow {
         await this.pressPower(n)
       })
     )
-    if (!(await this.waitForShutdown(names))) return
+    if (!(await this.waitForShutdown(names))) return this.release(abandoned)
     host.quit()
   }
 
