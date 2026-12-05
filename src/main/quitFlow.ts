@@ -74,6 +74,8 @@ const KEEP = 'Keep them running in the tray'
 const SHUT = 'Shut down VMs and quit'
 const FORCE = 'Force off and quit'
 const MORE = 'Wait another minute'
+// not Cancel: the guests already got the power button, and nothing here can take that back
+const STAY = "Don't quit"
 const MINUTE = 60_000
 
 /** VMs whose work the user chose to leave unfinished. Quitting doesn't wait for theirs */
@@ -313,13 +315,21 @@ export class QuitFlow {
       waiting = waiting.filter((_n, i) => !done[i])
       if (!waiting.length) return true
       const minutes = Math.max(1, Math.round((host.now() - since) / MINUTE))
+      const off = names.filter((n) => !waiting.includes(n))
       host.show()
       const { choice } = await this.question({
         type: 'warning',
         title: 'Still running',
         message: `${waiting.join(', ')} ${waiting.length === 1 ? 'has' : 'have'} not shut down ${minutes === 1 ? 'within a minute' : `in ${minutes} minutes`}.`,
-        detail: `A guest installing updates on shutdown can take a few minutes. Force off loses anything unsaved inside ${waiting.length === 1 ? 'it' : 'them'}.`,
-        buttons: [MORE, FORCE, 'Cancel'],
+        detail: [
+          // so Don't quit doesn't leave the user wondering where the other VMs went
+          off.length ? `${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} already off.` : '',
+          `A guest installing updates on shutdown can take a few minutes. Force off loses anything unsaved inside ${waiting.length === 1 ? 'it' : 'them'}.`,
+          `Don't quit keeps the app open, but ${waiting.length === 1 ? 'the guest was' : 'the guests were'} already asked to shut down and may still turn off.`
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        buttons: [MORE, FORCE, STAY],
         cancelId: 2,
         defaultId: 0,
         noLink: true
