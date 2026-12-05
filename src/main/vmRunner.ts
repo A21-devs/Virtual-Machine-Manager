@@ -100,6 +100,8 @@ export function isPortFree(port: number, proto: 'tcp' | 'udp' = 'tcp'): Promise<
 
 export class VmRunner extends EventEmitter {
   private running = new Map<string, Running>()
+  /** VMs that must not be started again, see holdStarts */
+  private held = new Set<string>()
   /** how each VM's latest run ended, settles when its QEMU exits */
   private exits = new Map<string, Promise<ExitKind>>()
 
@@ -157,6 +159,7 @@ export class VmRunner extends EventEmitter {
 
   async start(cfg: VmConfig, opts: { loadState?: string } = {}): Promise<void> {
     if (this.running.has(cfg.name)) throw new Error(`${cfg.name} is already running`)
+    if (this.held.has(cfg.name)) throw new Error(`${cfg.name} was not started again because the app is quitting.`)
     const qemu = this.qemu()
     if (!qemu) throw new Error(NO_QEMU)
 
@@ -371,6 +374,15 @@ export class VmRunner extends EventEmitter {
     const r = this.running.get(name)
     if (!r) throw new Error(`${name} is not running`)
     return r.agentPort
+  }
+
+  /**
+   * While held, start() refuses the VM. Used when quitting leaves a profile save unfinished:
+   * the save boots the guest again at its end, which would only get a hard power off at the quit.
+   */
+  holdStarts(name: string, hold: boolean): void {
+    if (hold) this.held.add(name)
+    else this.held.delete(name)
   }
 
   /** the guest is about to power itself off (hibernating), don't report that as a crash */
