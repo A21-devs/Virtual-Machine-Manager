@@ -21,7 +21,7 @@ export const COMPACT_SUFFIX = '.compact.tmp'
  *
  * Only files it knows it wrote: a disk in here with no VM may well be one the user kept on
  * purpose, because deleting a VM leaves its disk. A disk the config points at outside this
- * folder keeps its leftover until the next compact of that VM replaces it.
+ * folder is handled by removeUnfinishedCompacts.
  */
 export function removeUnfinishedDisks(disksDir: string): string[] {
   let names: string[]
@@ -40,6 +40,28 @@ export function removeUnfinishedDisks(disksDir: string): string[] {
       return false // in use or no permission: the next compact or clone overwrites it
     }
   })
+}
+
+/**
+ * The compact leftovers removeUnfinishedDisks can't see: a compact writes its temporary file
+ * next to the disk, and a VM's disk can be anywhere. Looks only at the exact path a compact of
+ * each VM would have written, never through those folders. Call it before any VM is started:
+ * a compact only runs with its VM off. Returns the paths it removed.
+ */
+export function removeUnfinishedCompacts(configs: VmConfig[]): string[] {
+  const removed: string[] = []
+  for (const cfg of configs) {
+    // in the disks folder this also catches a disk not named .qcow2, which the folder scan skips
+    const tmp = `${cfg.diskPath}${COMPACT_SUFFIX}`
+    if (!existsSync(tmp)) continue
+    try {
+      rmSync(tmp)
+      removed.push(tmp)
+    } catch {
+      // in use or no permission: the next compact of this VM overwrites it
+    }
+  }
+  return removed
 }
 
 function needOff(runner: VmRunner, cfg: VmConfig, what: string): void {

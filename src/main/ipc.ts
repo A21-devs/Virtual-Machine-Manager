@@ -5,7 +5,7 @@ import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
 import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
-import { cloneVm, compactDisk, removeUnfinishedDisks, resizeDisk } from './disks'
+import { cloneVm, compactDisk, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk } from './disks'
 import { runAutostart } from './autostart'
 import { GuestSetupServer } from './guestSetup'
 import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
@@ -66,7 +66,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   if (leftovers.length) console.log(`removed unfinished ISO copies: ${leftovers.join(', ')}`)
 
   // the same for a clone or a compact the app was quit in the middle of, which can be tens of GB
-  const halfDisks = removeUnfinishedDisks(paths.disks)
+  const halfDisks = [...removeUnfinishedDisks(paths.disks), ...removeUnfinishedCompacts(listConfigs(paths))]
   if (halfDisks.length) console.log(`removed unfinished disk files: ${halfDisks.join(', ')}`)
 
   // new or removed ISOs show up without restarting the app
