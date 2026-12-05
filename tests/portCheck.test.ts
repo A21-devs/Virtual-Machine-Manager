@@ -7,11 +7,16 @@ import { isPortFree } from '../src/main/vmRunner'
 function bindUdp(port: number): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const sock = createSocket('udp4')
-    sock.once('error', (err) => {
+    const onError = (err: Error): void => {
       sock.close()
       reject(err)
+    }
+    sock.once('error', onError)
+    sock.bind(port, '127.0.0.1', () => {
+      // only the bind's own error is ours to handle, later ones should fail the test
+      sock.off('error', onError)
+      resolve(sock)
     })
-    sock.bind(port, '127.0.0.1', () => resolve(sock))
   })
 }
 
