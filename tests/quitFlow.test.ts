@@ -8,6 +8,7 @@ const WAIT = "Quit when it's done"
 const NOW = 'Quit anyway'
 const MORE = 'Wait another minute'
 const FORCE = 'Force off and quit'
+const STAY = "Don't quit"
 
 class FakeRunner {
   running = new Set<string>()
@@ -347,8 +348,8 @@ describe('QuitFlow after Quit anyway', () => {
     expect([...t.runner.held]).toEqual([])
   })
 
-  it('lets go of the hold on Cancel in the Force off question', async () => {
-    const t = setup({ running: ['win11'], work: { win11: 'saving' }, answer: (q) => (q.title === 'Still working' ? NOW : q.title === 'Still running' ? 'Cancel' : SHUT) })
+  it("lets go of the hold on Don't quit in the Force off question", async () => {
+    const t = setup({ running: ['win11'], work: { win11: 'saving' }, answer: (q) => (q.title === 'Still working' ? NOW : q.title === 'Still running' ? STAY : SHUT) })
     t.runner.stuck.add('win11')
     await t.flow.requestQuit()
     expect(t.titles()).toContain('Still running')
@@ -428,14 +429,36 @@ describe('QuitFlow guests that do not shut down', () => {
     expect(t.log).toContain('quit')
   })
 
-  it('stops the quit on Cancel and puts the tray back', async () => {
-    const t = setup({ running: ['win11'], closeBehavior: 'quit', answer: () => 'Cancel' })
+  it("stops the quit on Don't quit and puts the tray back", async () => {
+    const t = setup({ running: ['win11'], closeBehavior: 'quit', answer: () => STAY })
     t.runner.stuck.add('win11')
     t.flow.onClose()
     await settle()
     expect(t.flow.shuttingDown).toBe(false)
     expect(t.log).not.toContain('quit')
     expect(t.log.filter((l) => l === 'updateTray').length).toBeGreaterThan(1)
+  })
+
+  it("says the shut down can't be taken back, and which VMs are already off", async () => {
+    const t = setup({ running: ['win11', 'kali', 'debian'], closeBehavior: 'quit', answer: () => STAY })
+    t.runner.stuck.add('win11')
+    t.flow.onClose()
+    await settle()
+    const q = t.asked[0]
+    expect(q.buttons).toEqual([MORE, FORCE, STAY])
+    expect(q.buttons[q.cancelId]).toBe(STAY)
+    expect(q.detail).toMatch(/^kali, debian are already off\./)
+    expect(q.detail).toContain('the guest was already asked to shut down')
+  })
+
+  it('names nothing as off when every guest is still up', async () => {
+    const t = setup({ running: ['win11', 'kali'], closeBehavior: 'quit', answer: () => STAY })
+    t.runner.stuck.add('win11')
+    t.runner.stuck.add('kali')
+    t.flow.onClose()
+    await settle()
+    expect(t.asked[0].detail).not.toContain('already off')
+    expect(t.asked[0].detail).toContain('the guests were already asked')
   })
 })
 
