@@ -74,6 +74,8 @@ const KEEP = 'Keep them running in the tray'
 const SHUT = 'Shut down VMs and quit'
 const FORCE = 'Force off and quit'
 const MORE = 'Wait another minute'
+// not Cancel: the guests already got the power button, and nothing here can take that back
+const STAY = "Don't quit"
 const MINUTE = 60_000
 
 /** VMs whose work the user chose to leave unfinished. Quitting doesn't wait for theirs */
@@ -282,19 +284,24 @@ export class QuitFlow {
     // profile save or delete gets the power button press once that's done, not while the guest
     // hibernates. Unless the user already said to leave that work unfinished: then waiting for it
     // only makes the quit look stuck, and a hibernate the power button turns into a shutdown is fine
+    // VMs the power button press didn't reach (no QMP connection): they won't turn off on their own
+    const unreached = new Set<string>()
+    const press = async (n: string): Promise<void> => {
+      if (!(await this.pressPower(n))) unreached.add(n)
+    }
     await Promise.all(
       names.map(async (n) => {
-        if (abandoned.has(n)) return this.pressPower(n)
+        if (abandoned.has(n)) return press(n)
         const saving = host.vmWork()[n] === 'saving'
         await this.workDone(n)
         if (!runner.isRunning(n)) return
         // a session save boots the VM again right before it ends, and the guest misses a power button
         // press while it's still resuming from hibernate. It has the agent, so wait for that to answer
         if (saving) await host.guestBack(n, 120_000)
-        await this.pressPower(n)
+        await press(n)
       })
     )
-    if (!(await this.waitForShutdown(names))) return this.release(abandoned)
+    if (!(await this.waitForShutdown(names, unreached))) return this.release(abandoned)
     host.quit()
   }
 
@@ -303,7 +310,7 @@ export class QuitFlow {
    * false if the user cancelled. A Windows guest installing updates on shutdown regularly needs
    * longer than a minute, so the question offers another minute as well as Force off.
    */
-  private async waitForShutdown(names: string[]): Promise<boolean> {
+  private async waitForShutdown(names: string[], unreached: ReadonlySet<string>): Promise<boolean> {
     const host = this.host
     let waiting = names
     // real time, not rounds of the question: it counts a question left unanswered for a while too
@@ -313,14 +320,30 @@ export class QuitFlow {
       waiting = waiting.filter((_n, i) => !done[i])
       if (!waiting.length) return true
       const minutes = Math.max(1, Math.round((host.now() - since) / MINUTE))
+      const off = names.filter((n) => !waiting.includes(n))
+      const asked = waiting.filter((n) => !unreached.has(n))
+      const notAsked = waiting.filter((n) => unreached.has(n))
       host.show()
       const { choice } = await this.question({
         type: 'warning',
         title: 'Still running',
         message: `${waiting.join(', ')} ${waiting.length === 1 ? 'has' : 'have'} not shut down ${minutes === 1 ? 'within a minute' : `in ${minutes} minutes`}.`,
-        detail: `A guest installing updates on shutdown can take a few minutes. Force off loses anything unsaved inside ${waiting.length === 1 ? 'it' : 'them'}.`,
-        buttons: [MORE, FORCE, 'Cancel'],
-        cancelId: 2,
+        detail: [
+          // so Don't quit doesn't leave the user wondering where the other VMs went
+          off.length ? `${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} already off.` : '',
+          `A guest installing updates on shutdown can take a few minutes. Force off loses anything unsaved inside ${waiting.length === 1 ? 'it' : 'them'}.`,
+          asked.length
+            ? `Don't quit keeps the app open, but ${asked.length === waiting.length ? (asked.length === 1 ? 'the guest was' : 'the guests were') : asked.join(', ') + (asked.length === 1 ? ' was' : ' were')} already asked to shut down and may still turn off.`
+            : '',
+          notAsked.length
+            ? `The app couldn't reach ${notAsked.join(', ')} to ask ${notAsked.length === 1 ? 'it' : 'them'} to shut down, so ${notAsked.length === 1 ? 'it' : 'they'} won't turn off by ${notAsked.length === 1 ? 'itself' : 'themselves'}. Force off is the way to turn ${notAsked.length === 1 ? 'it' : 'them'} off.`
+            : ''
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        // waiting longer only helps a guest that got the power button
+        buttons: asked.length ? [MORE, FORCE, STAY] : [FORCE, STAY],
+        cancelId: asked.length ? 2 : 1,
         defaultId: 0,
         noLink: true
       })
@@ -335,14 +358,17 @@ export class QuitFlow {
     }
   }
 
-  private async pressPower(name: string): Promise<void> {
+  /** false if the press didn't reach a running guest */
+  private async pressPower(name: string): Promise<boolean> {
     const runner = this.host.runner
-    if (!runner.isRunning(name)) return
+    if (!runner.isRunning(name)) return true
     try {
       if (runner.state(name).status === 'paused') await runner.resume(name)
       await runner.shutdown(name)
+      return true
     } catch {
-      // no QMP connection: it ends up in the force off question
+      // no QMP connection: it ends up in the force off question, which says so
+      return false
     }
   }
 
