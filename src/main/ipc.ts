@@ -143,6 +143,8 @@ export function registerIpc(ctx: IpcContext): Backend {
     const saved = saveConfig(paths, cfg, previousName)
     // labels and screenshots are kept by VM name, so they have to move along
     if (previousName && previousName !== saved.name) {
+      // a VM held because its disk isn't back yet must stay held under its new name
+      runner.renameHolds(previousName, saved.name)
       try {
         profiles.rename(previousName, saved.name)
       } catch (e) {

@@ -39,4 +39,30 @@ describe('VmRunner.holdStarts', () => {
     runner.holdStarts('held', false, 'no disk yet')
     await expect(runner.start(cfg)).rejects.not.toThrow('no disk yet')
   })
+
+  it('keeps a hold when the quit flow holds and lets go of the same VM on top of it', async () => {
+    runner.holdStarts('held', true, 'no disk yet')
+    runner.holdStarts('held', true)
+    await expect(runner.start(cfg)).rejects.toThrow('no disk yet')
+    runner.holdStarts('held', false)
+    await expect(runner.start(cfg)).rejects.toThrow('no disk yet')
+    runner.holdStarts('held', false, 'no disk yet')
+  })
+
+  it('moves the holds along with a rename', async () => {
+    runner.holdStarts('held', true, 'no disk yet')
+    runner.renameHolds('held', 'renamed')
+    await expect(runner.start({ ...cfg, name: 'renamed' })).rejects.toThrow('no disk yet')
+    await expect(runner.start(cfg)).rejects.not.toThrow('no disk yet')
+    runner.holdStarts('renamed', false, 'no disk yet')
+    await expect(runner.start({ ...cfg, name: 'renamed' })).rejects.not.toThrow('no disk yet')
+  })
+
+  it('renames the quitting reason with the VM, so the quit flow can still let go', async () => {
+    runner.holdStarts('held', true)
+    runner.renameHolds('held', 'renamed')
+    await expect(runner.start({ ...cfg, name: 'renamed' })).rejects.toThrow('renamed was not started again')
+    runner.holdStarts('renamed', false)
+    await expect(runner.start({ ...cfg, name: 'renamed' })).rejects.not.toThrow('app is quitting')
+  })
 })
