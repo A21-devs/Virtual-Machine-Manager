@@ -5,7 +5,7 @@ import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
 import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
-import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk } from './disks'
+import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk, samePath } from './disks'
 import { runAutostart } from './autostart'
 import { GuestSetupServer } from './guestSetup'
 import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
@@ -70,7 +70,12 @@ export function registerIpc(ctx: IpcContext): Backend {
   if (halfDisks.length) console.log(`removed unfinished disk files: ${halfDisks.join(', ')}`)
   // and a linked clone stopped between moving the source's disk and making the overlays
   const relinked = recoverLinkedClones(paths.disks, listConfigs(paths))
-  if (relinked.length) console.log(`put right unfinished linked clones: ${relinked.join('; ')}`)
+  if (relinked.done.length) console.log(`put right unfinished linked clones: ${relinked.done.join('; ')}`)
+  for (const s of relinked.stuck) {
+    console.warn(s.message)
+    // a Power on would make a blank disk where the real one should go back
+    for (const c of listConfigs(paths)) if (samePath(c.diskPath, s.diskPath)) runner.holdStarts(c.name, true, s.message)
+  }
 
   // new or removed ISOs show up without restarting the app
   const stopIsoWatch = watchFolder(paths.isos, () => send('host:changed'))

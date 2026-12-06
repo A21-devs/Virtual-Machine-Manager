@@ -76,6 +76,15 @@ export function removeUnfinishedCompacts(configs: VmConfig[]): string[] {
   return removed
 }
 
+/** Windows paths ignore case, and a config may spell the folder differently */
+export const samePath = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
+
+/** a cut-off linked clone whose source VM has no disk, see recoverLinkedClones */
+export interface StuckClone {
+  diskPath: string
+  message: string
+}
+
 /**
  * Finishes or undoes linked clones the app was stopped in the middle of. A linked clone moves
  * the source's disk to the base before it creates the overlays, and cut off in between, the
@@ -87,16 +96,18 @@ export function removeUnfinishedCompacts(configs: VmConfig[]): string[] {
  *   of the base, so make the base read-only like a finished clone does, and drop the new VM's
  *   overlay if no VM got saved with it
  *
- * Call it at startup before any VM can start. Returns what it did, for the log.
+ * Call it at startup before any VM can start. Returns what it did, for the log, and what it
+ * couldn't do, which the user has to hear about: in that case a VM may have no disk.
  */
-export function recoverLinkedClones(disksDir: string, library: VmConfig[]): string[] {
+export function recoverLinkedClones(disksDir: string, library: VmConfig[]): { done: string[]; stuck: StuckClone[] } {
   let names: string[]
   try {
     names = readdirSync(disksDir).filter((f) => f.toLowerCase().endsWith(LINK_SUFFIX))
   } catch {
-    return [] // folder missing
+    return { done: [], stuck: [] } // folder missing
   }
   const done: string[] = []
+  const stuck: StuckClone[] = []
   for (const f of names) {
     const file = join(disksDir, f)
     let m: LinkMarker
@@ -117,19 +128,24 @@ export function recoverLinkedClones(disksDir: string, library: VmConfig[]): stri
         tryRemove(m.target) // an overlay is only made after the source's, so this is a no-op
       } else {
         if (existsSync(m.base)) chmodSync(m.base, 0o444)
-        // Windows paths ignore case, and a config may spell the folder differently
-        const same = (p: string) => resolve(p).toLowerCase() === resolve(m.target).toLowerCase()
-        if (existsSync(m.target) && !library.some((c) => same(c.diskPath))) {
+        if (existsSync(m.target) && !library.some((c) => samePath(c.diskPath, m.target))) {
           tryRemove(m.target)
           done.push(`removed ${m.target}, a linked clone that was never saved`)
         }
       }
       rmSync(file)
-    } catch {
+    } catch (e) {
       // the base is in use or can't be moved: keep the marker and try again at the next start
+      if (!existsSync(m.diskPath) && existsSync(m.base)) {
+        const why = e instanceof Error ? e.message : String(e)
+        stuck.push({
+          diskPath: m.diskPath,
+          message: `A linked clone was cut off and the disk couldn't be moved back (${why}). Move ${m.base} back to ${m.diskPath} before you start that VM, or restart the app to try again.`
+        })
+      }
     }
   }
-  return done
+  return { done, stuck }
 }
 
 function needOff(runner: VmRunner, cfg: VmConfig, what: string): void {
@@ -273,12 +289,21 @@ export async function cloneVm(
       try {
         renameSync(base, cfg.diskPath) // put the original back
       } catch {
-        // the overlay is still in the way: say where the disk went rather than hide it. The marker
-        // stays, so the next start tries the move again
+        // something still has a file open. The marker stays, and recoverLinkedClones finishes the
+        // job at the next start of the app, which is when whatever had it open is gone
         const why = e instanceof Error ? e.message : String(e)
+        if (existsSync(cfg.diskPath)) {
+          // the source's overlay couldn't be removed: it is a whole one, so the VM works on top of
+          // the base, and the next start only tidies up
+          throw new Error(`${why}
+
+${cfg.name} still works, on top of ${base}. Restart the app to finish tidying up.`)
+        }
+        // no disk at the VM's path: a Power on now would make a blank one there
+        runner.holdStarts(cfg.name, true, `${cfg.name}'s disk is still at ${base}. Restart the app and it moves it back.`)
         throw new Error(`${why}
 
-The original disk is at ${base}. Move it back to ${cfg.diskPath} before starting ${cfg.name}.`)
+${cfg.name}'s disk couldn't be moved back yet. Restart the app before you start ${cfg.name}: it moves the disk back from ${base}.`)
       }
       tryRemove(marker)
       throw e
