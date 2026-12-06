@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -102,6 +102,8 @@ describe('removeUnfinishedCompacts', () => {
   })
 })
 
+const markers = (dir: string) => readdirSync(dir).filter((f) => f.endsWith(LINK_SUFFIX))
+
 describe('linked clone cut off mid-way', () => {
   let root: string
   beforeEach(() => {
@@ -128,8 +130,7 @@ describe('linked clone cut off mid-way', () => {
     return { isRunning: () => false, img: () => img } as unknown as VmRunner
   }
 
-  const markers = (dir: string) => readdirSync(dir).filter((f) => f.endsWith(LINK_SUFFIX))
-  const settle = () => new Promise((r) => setTimeout(r, 0))
+    const settle = () => new Promise((r) => setTimeout(r, 0))
 
   it('moves the disk back when the app stopped before the overlays', async () => {
     const paths = dataPaths(root)
@@ -140,8 +141,9 @@ describe('linked clone cut off mid-way', () => {
     // where the app stopped: the source's disk is gone, the base and the marker are there
     expect(existsSync(src.diskPath)).toBe(false)
     expect(markers(paths.disks)).toHaveLength(1)
-    const done = recoverLinkedClones(paths.disks, [src])
+    const { done, stuck } = recoverLinkedClones(paths.disks, [src])
     expect(done[0]).toMatch(/^moved .*\.base-.*\.qcow2 back to /)
+    expect(stuck).toEqual([])
     expect(existsSync(src.diskPath)).toBe(true)
     expect(readdirSync(paths.disks)).toEqual(['Kali.qcow2'])
   })
@@ -183,7 +185,7 @@ describe('linked clone cut off mid-way', () => {
     ).rejects.toThrow('stopped here')
     expect(existsSync(join(paths.disks, 'Kali copy.qcow2'))).toBe(true)
     expect(markers(paths.disks)).toHaveLength(1)
-    const done = recoverLinkedClones(paths.disks, [src])
+    const { done } = recoverLinkedClones(paths.disks, [src])
     expect(done).toEqual([`removed ${join(paths.disks, 'Kali copy.qcow2')}, a linked clone that was never saved`])
     const base = readdirSync(paths.disks).find((f) => f.includes('.base-'))!
     expect(readdirSync(paths.disks).sort()).toEqual([base, 'Kali.qcow2'].sort())
@@ -203,15 +205,90 @@ describe('linked clone cut off mid-way', () => {
     // the marker is still there while the config is saved, and gone after
     expect(markerAtSave).toBe(1)
     expect(markers(paths.disks)).toEqual([])
-    expect(recoverLinkedClones(paths.disks, [src, copy])).toEqual([])
+    expect(recoverLinkedClones(paths.disks, [src, copy])).toEqual({ done: [], stuck: [] })
     expect(existsSync(copy.diskPath)).toBe(true)
   })
 
   it('leaves a marker it cannot read and copes with a missing folder', () => {
     const paths = dataPaths(root)
     writeFileSync(join(paths.disks, `x.base-1.qcow2${LINK_SUFFIX}`), 'not json')
-    expect(recoverLinkedClones(paths.disks, [])).toEqual([])
+    expect(recoverLinkedClones(paths.disks, [])).toEqual({ done: [], stuck: [] })
     expect(markers(paths.disks)).toHaveLength(1)
-    expect(recoverLinkedClones(join(root, 'nope'), [])).toEqual([])
+    expect(recoverLinkedClones(join(root, 'nope'), [])).toEqual({ done: [], stuck: [] })
+  })
+
+  it("says so when it can't move the disk back, and keeps the marker", () => {
+    const paths = dataPaths(root)
+    const base = join(paths.disks, 'Kali.base-1.qcow2')
+    writeFileSync(base, 'the real disk')
+    // a source path the base can't be renamed to: its folder is gone
+    const diskPath = join(root, 'gone', 'Kali.qcow2')
+    const target = join(paths.disks, 'Kali copy.qcow2')
+    writeFileSync(join(paths.disks, `Kali.base-1.qcow2${LINK_SUFFIX}`), JSON.stringify({ diskPath, base, target }))
+    const { done, stuck } = recoverLinkedClones(paths.disks, [])
+    expect(done).toEqual([])
+    expect(stuck).toHaveLength(1)
+    expect(stuck[0].diskPath).toBe(diskPath)
+    expect(stuck[0].message).toContain(`Move ${base} back to ${diskPath}`)
+    expect(markers(paths.disks)).toHaveLength(1)
+    expect(existsSync(base)).toBe(true)
+  })
+})
+
+describe('linked clone that fails and cannot undo itself', () => {
+  let root: string
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'vmm-link-'))
+  })
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  /** qemu-img fails on the source's overlay after doing `before` to the disks folder */
+  function failingRunner(before: (file: string) => void) {
+    const holds: [string, boolean, string | undefined][] = []
+    const img = {
+      info: async () => ({ snapshots: [], virtualBytes: 0, actualBytes: 0, backingFile: null }),
+      createOverlay: async (file: string) => {
+        before(file)
+        throw new Error('qemu-img failed')
+      }
+    }
+    const runner = {
+      isRunning: () => false,
+      img: () => img,
+      holdStarts: (name: string, hold: boolean, reason?: string) => holds.push([name, hold, reason])
+    } as unknown as VmRunner
+    return { runner, holds }
+  }
+  const baseIn = (dir: string) => join(dir, readdirSync(dir).find((f) => f.includes('.base-') && !f.endsWith(LINK_SUFFIX))!)
+
+  it('holds the VM and says a restart moves the disk back when there is no disk at its path', async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    let base = ''
+    // the base can't be moved back. Stand-in for a file something else has open: its rename fails
+    const { runner, holds } = failingRunner(() => {
+      base = baseIn(paths.disks)
+      rmSync(base)
+    })
+    const err = await cloneVm(runner, paths, src, 'Kali copy', true, [src]).catch((e: Error) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toContain('qemu-img failed')
+    expect((err as Error).message).toContain(`Restart the app before you start Kali: it moves the disk back from ${base}`)
+    expect((err as Error).message).not.toContain('Move it back')
+    expect(holds).toEqual([['Kali', true, `Kali's disk is still at ${base}. Restart the app and it moves it back.`]])
+    // the marker stays for the next start
+    expect(markers(paths.disks)).toHaveLength(1)
+  })
+
+  it("doesn't hold a VM that still has a whole overlay at its path", async () => {
+    const paths = dataPaths(root)
+    const src = defaultConfig('Kali', paths.disks)
+    writeFileSync(src.diskPath, 'the real disk')
+    // something at the VM's path that can't be removed or replaced by a rename
+    const { runner, holds } = failingRunner(() => mkdirSync(join(src.diskPath, 'in use'), { recursive: true }))
+    const err = await cloneVm(runner, paths, src, 'Kali copy', true, [src]).catch((e: Error) => e)
+    expect((err as Error).message).toMatch(/Kali still works, on top of .*\.base-.*\. Restart the app to finish tidying up\./)
+    expect(holds).toEqual([])
   })
 })
