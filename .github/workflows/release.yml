@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   installer:
@@ -35,15 +35,28 @@ jobs:
       - run: npm run dist
       - name: Smoke test the packaged app
         run: node scripts/smoke.mjs "release/win-unpacked/Virtual Machine Manager.exe"
-      - name: Keep the installer from a manual run
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: installer
-          path: release/*.exe
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error
           retention-days: 3
-      - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v3
+
+  # Only this job gets a token that can write, and only for a tag.
+  publish:
+    needs: installer
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: installer
+          path: release
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             release/*.exe
