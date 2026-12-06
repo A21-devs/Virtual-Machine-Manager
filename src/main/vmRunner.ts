@@ -98,10 +98,13 @@ export function isPortFree(port: number, proto: 'tcp' | 'udp' = 'tcp'): Promise<
   })
 }
 
+/** why start() refuses a VM the quit flow is holding */
+export const quittingHold = (name: string) => `${name} was not started again because the app is quitting.`
+
 export class VmRunner extends EventEmitter {
   private running = new Map<string, Running>()
-  /** VMs that must not be started again, see holdStarts */
-  private held = new Set<string>()
+  /** VMs that must not be started again and why, see holdStarts */
+  private held = new Map<string, string>()
   /** how each VM's latest run ended, settles when its QEMU exits */
   private exits = new Map<string, Promise<ExitKind>>()
 
@@ -159,7 +162,8 @@ export class VmRunner extends EventEmitter {
 
   async start(cfg: VmConfig, opts: { loadState?: string } = {}): Promise<void> {
     if (this.running.has(cfg.name)) throw new Error(`${cfg.name} is already running`)
-    if (this.held.has(cfg.name)) throw new Error(`${cfg.name} was not started again because the app is quitting.`)
+    const held = this.held.get(cfg.name)
+    if (held !== undefined) throw new Error(held)
     const qemu = this.qemu()
     if (!qemu) throw new Error(NO_QEMU)
 
@@ -377,12 +381,16 @@ export class VmRunner extends EventEmitter {
   }
 
   /**
-   * While held, start() refuses the VM. Used when quitting leaves a profile save unfinished:
-   * the save boots the guest again at its end, which would only get a hard power off at the quit.
+   * While held, start() refuses the VM with `reason`. Used when quitting leaves a profile save
+   * unfinished (the save boots the guest again at its end, which would only get a hard power off
+   * at the quit) and when a failed linked clone couldn't put the VM's disk back.
+   *
+   * Letting go only removes a hold with the same reason, so the quit flow lifting its holds
+   * doesn't let a VM with no disk start and make a blank one.
    */
-  holdStarts(name: string, hold: boolean): void {
-    if (hold) this.held.add(name)
-    else this.held.delete(name)
+  holdStarts(name: string, hold: boolean, reason = quittingHold(name)): void {
+    if (hold) this.held.set(name, reason)
+    else if (this.held.get(name) === reason) this.held.delete(name)
   }
 
   /** the guest is about to power itself off (hibernating), don't report that as a crash */

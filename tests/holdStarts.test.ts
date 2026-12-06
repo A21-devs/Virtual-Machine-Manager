@@ -29,4 +29,14 @@ describe('VmRunner.holdStarts', () => {
     await expect(runner.start(cfg)).rejects.not.toThrow('app is quitting')
     runner.holdStarts('other', false)
   })
+
+  it('refuses with its own reason, and letting go of a quit hold keeps it', async () => {
+    runner.holdStarts('held', true, 'no disk yet')
+    await expect(runner.start(cfg)).rejects.toThrow('no disk yet')
+    // what the quit flow does after Don't quit
+    runner.holdStarts('held', false)
+    await expect(runner.start(cfg)).rejects.toThrow('no disk yet')
+    runner.holdStarts('held', false, 'no disk yet')
+    await expect(runner.start(cfg)).rejects.not.toThrow('no disk yet')
+  })
 })
