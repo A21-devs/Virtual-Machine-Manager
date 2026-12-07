@@ -29,7 +29,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 - **Live preview:** the Summary tab shows the running VM's screen, refreshed every 2 seconds while the app is in front
 - **CPU and memory:** what each running VM really uses, as a number in the library and with two-minute graphs on the Summary tab
 - **Closing with VMs running:** the app asks whether to keep them running in the tray or shut them down cleanly and quit, and can remember the answer. The tray icon lists running VMs with Shut down and Force off
-- **Quitting mid-work:** a profile save or a clone, compact or disk grow isn't cut off without asking. Quit can wait for it to finish, then quits. If the app is stopped anyway, the next start deletes half-written copies and sorts out an unfinished linked clone so the original VM keeps its disk
+- **Quitting mid-work:** a profile save or a clone, compact or disk grow isn't cut off without asking. Quit can wait for it to finish, then quits. If the app is stopped anyway, the next start deletes half-written copies and sorts out an unfinished linked clone so the original VM keeps its disk, and tells you which copy wasn't made
 
 **Save your place**
 - **Save state:** close a VM and pick up where you left off next time you power it on. With WHPX the guest hibernates itself (one-time setup in the guest); without it, QEMU writes RAM and disk into the qcow2 ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Save-state-and-profiles))
@@ -40,7 +40,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 **Set them up**
 - **New VM wizard:** pick the installer ISO, the OS type and a name. The type is guessed from the ISO's file name (Kali, Parrot, Mint, Ubuntu, Debian, Windows 10 and 11) and fills in sensible CPU, RAM, disk, firmware and disk controller ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Your-first-VM))
 - Hardware tab: name, guest OS, CPU cores and RAM (sliders that know your PC's limits), disk size and controller, CD/DVD image and whether it boots first, network mode and adapter, graphics, BIOS or UEFI, acceleration and extra QEMU arguments
-- **Port forwarding:** reach SSH, RDP or a web server in the guest from your PC, with one-click presets. Forwards only listen on 127.0.0.1, and the editor warns when a port is already taken on your PC ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Port-forwarding))
+- **Port forwarding:** reach SSH, RDP or a web server in the guest from your PC, with one-click presets. Forwards only listen on 127.0.0.1, and the editor warns when a port is already taken on your PC or reserved by Windows ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Port-forwarding))
 - **Clones:** copy a powered-off VM from the toolbar. A linked clone is ready in seconds and shares the original disk as a read-only base, a full clone is an independent copy ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Linked-clones))
 - **Disk tools:** see how much space a VM's disk really takes, grow it, or compact it to get back space the guest has freed ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Disk-tools))
 - Hardware can't be changed while a VM is running, and unsaved edits block Power on so nothing runs with half-applied settings
