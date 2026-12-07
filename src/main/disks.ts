@@ -324,7 +324,9 @@ export async function cloneVm(
     // the copy is flattened, so a full clone of a linked clone also holds its base's data
     const info = await img.info(cfg.diskPath)
     const base = info.backingFile ? await img.info(resolve(dirname(cfg.diskPath), info.backingFile)).then((b) => b.actualBytes, () => 0) : 0
-    needRoom('A full clone', info.actualBytes + base, part, freeAt, 'Free up some space, or make a linked clone, which takes almost none.')
+    // a linked clone refuses a disk with snapshots and points back here, so only offer it when it works
+    const tip = info.snapshots.length > 0 ? undefined : 'Free up some space, or make a linked clone, which takes almost none.'
+    needRoom('A full clone', info.actualBytes + base, part, freeAt, tip)
     try {
       // convert overwrites a leftover from a clone that was cut off
       await img.convert(cfg.diskPath, part)

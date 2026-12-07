@@ -12,13 +12,13 @@ const root = mkdtempSync(join(tmpdir(), 'vmm-clonespace-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 /** qemu-img that reports `sizes` by file name and records what it was asked to convert */
-function fakeRunner(sizes: Record<string, { actual: number; backing?: string }>) {
+function fakeRunner(sizes: Record<string, { actual: number; backing?: string; snapshots?: string[] }>) {
   const converted: string[] = []
   const img = {
     info: async (file: string) => {
       const name = Object.keys(sizes).find((k) => file.endsWith(k))
       if (!name) throw new Error(`no such disk ${file}`)
-      return { snapshots: [], virtualBytes: 0, actualBytes: sizes[name].actual, backingFile: sizes[name].backing ?? null }
+      return { snapshots: (sizes[name].snapshots ?? []).map((n) => ({ name: n })), virtualBytes: 0, actualBytes: sizes[name].actual, backingFile: sizes[name].backing ?? null }
     },
     convert: async (_src: string, dst: string) => {
       converted.push(dst)
@@ -39,6 +39,15 @@ describe('full clone free space check', () => {
     expect(String(err)).toMatch(/A full clone needs about 31 GB free on .*, there's 10 GB\. .*linked clone/)
     expect(converted).toEqual([])
     expect(readdirSync(paths.disks).filter((f) => f.startsWith('Kali copy'))).toEqual([])
+  })
+
+  it("doesn't suggest a linked clone for a VM with profiles, that one would be refused", async () => {
+    const src = defaultConfig('Profiled', paths.disks)
+    writeFileSync(src.diskPath, 'disk')
+    const { runner } = fakeRunner({ 'Profiled.qcow2': { actual: 30 * GB, snapshots: ['p1'] } })
+    const err = await cloneVm(runner, paths, src, 'Profiled copy', false, [src], (c) => c, () => 10 * GB).catch((e: Error) => e)
+    expect(String(err)).toMatch(/needs about 31 GB free/)
+    expect(String(err)).not.toMatch(/linked/)
   })
 
   it("counts a linked clone's base, since the full copy is flattened", async () => {
