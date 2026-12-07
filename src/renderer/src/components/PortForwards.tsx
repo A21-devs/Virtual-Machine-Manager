@@ -108,15 +108,21 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
       mounted.current = false
     }
   }, [])
+  // aria-disabled, not disabled: disabling the button that was just pressed drops keyboard focus.
+  // The ref is the real guard, a double click lands before the state update renders
   const [adding, setAdding] = useState(false)
+  const addingNow = useRef(false)
 
   const update = (i: number, patch: Partial<PortForward>) => onChange(forwards.map((f, j) => (j === i ? { ...f, ...patch } : f)))
   const add = async (f: PortForward) => {
+    if (addingNow.current) return
+    addingNow.current = true
     setAdding(true)
     try {
       const host = await presetPort(f, latest.current, others, checkPorts ? (p, proto) => window.vmm.portState(p, proto) : null)
       if (mounted.current) onChange([...latest.current, { ...f, hostPort: host }])
     } finally {
+      addingNow.current = false
       if (mounted.current) setAdding(false)
     }
   }
@@ -180,11 +186,11 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
         </table>
       )}
       <div className="btn-row">
-        <button className="btn small" disabled={adding} onClick={() => add({ proto: 'tcp', hostPort: 10022, guestPort: 22 })}>
+        <button className="btn small" aria-disabled={adding} onClick={() => add({ proto: 'tcp', hostPort: 10022, guestPort: 22 })}>
           <Plus size={13} /> Add
         </button>
         {PRESETS.map((p) => (
-          <button key={p.label} className="btn small" disabled={adding} onClick={() => add(p.f)}>
+          <button key={p.label} className="btn small" aria-disabled={adding} onClick={() => add(p.f)}>
             {p.label}
           </button>
         ))}
