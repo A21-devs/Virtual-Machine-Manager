@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { validPort, type PortForward } from '@shared/config'
 import type { PortState } from '@shared/ipc'
@@ -39,6 +39,37 @@ export function sharedText(f: PortForward, others: Props['others']): string | nu
   return `${names[0]} and ${names.length - 1} other VMs also use ${port}`
 }
 
+/** How many ports a new row asks the PC about before it settles for one no VM uses. */
+export const PRESET_TRIES = 20
+
+/**
+ * The host port a new row starts on: the preset's own port, or the next one up that this VM
+ * and the other VMs don't forward and that is free on this PC. Other VMs' ports are skipped
+ * even when they're free right now, they are only free while that VM is off. `state` is null
+ * while the PC can't be asked (the VM is running). After PRESET_TRIES taken ports it stops
+ * asking and takes the first port no VM uses, and the row shows why it's taken.
+ */
+export async function presetPort(
+  f: PortForward,
+  mine: PortForward[],
+  others: Props['others'],
+  state: ((port: number, proto: PortForward['proto']) => Promise<PortState>) | null
+): Promise<number> {
+  const used = new Set([...mine, ...others.flatMap((o) => o.forwards)].filter((g) => g.proto === f.proto).map((g) => g.hostPort))
+  let first: number | null = null
+  let tries = 0
+  for (let port = f.hostPort; port <= 65535; port++) {
+    if (used.has(port)) continue
+    first ??= port
+    if (!state || tries >= PRESET_TRIES) return first
+    tries++
+    // a check that fails says nothing about the port, take it and let the row's own check speak
+    const s = await state(port, f.proto).catch(() => 'free' as const)
+    if (s === 'free') return port
+  }
+  return first ?? f.hostPort
+}
+
 const takenText = {
   'in-use': 'In use on this PC right now',
   // nothing is listening, so "in use" would send the user looking for a program that isn't there
@@ -66,11 +97,28 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
     }
   }, [forwards, checkPorts])
 
+  // asking the PC about ports takes a moment. Rows typed meanwhile must not be lost, so the new
+  // row is added to the list as it is when the answer comes, and a second click waits its turn
+  const latest = useRef(forwards)
+  latest.current = forwards
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const [adding, setAdding] = useState(false)
+
   const update = (i: number, patch: Partial<PortForward>) => onChange(forwards.map((f, j) => (j === i ? { ...f, ...patch } : f)))
-  const add = (f: PortForward) => {
-    let host = f.hostPort
-    while (forwards.some((o) => o.proto === f.proto && o.hostPort === host)) host++
-    onChange([...forwards, { ...f, hostPort: host }])
+  const add = async (f: PortForward) => {
+    setAdding(true)
+    try {
+      const host = await presetPort(f, latest.current, others, checkPorts ? (p, proto) => window.vmm.portState(p, proto) : null)
+      if (mounted.current) onChange([...latest.current, { ...f, hostPort: host }])
+    } finally {
+      if (mounted.current) setAdding(false)
+    }
   }
   // an empty box is NaN while typing, so the row shows its error instead of jumping to 0
   const port = (v: string) => (v === '' ? Number.NaN : Number(v))
@@ -132,11 +180,11 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
         </table>
       )}
       <div className="btn-row">
-        <button className="btn small" onClick={() => add({ proto: 'tcp', hostPort: 10022, guestPort: 22 })}>
+        <button className="btn small" disabled={adding} onClick={() => add({ proto: 'tcp', hostPort: 10022, guestPort: 22 })}>
           <Plus size={13} /> Add
         </button>
         {PRESETS.map((p) => (
-          <button key={p.label} className="btn small" onClick={() => add(p.f)}>
+          <button key={p.label} className="btn small" disabled={adding} onClick={() => add(p.f)}>
             {p.label}
           </button>
         ))}
