@@ -83,6 +83,9 @@ export interface AutostartIssue {
   warning?: string
 }
 
+/** a host port: free, taken by a program, or in a range Windows keeps for itself */
+export type PortState = 'free' | 'in-use' | 'reserved'
+
 /**
  * Something the app put right at startup that the user should hear about, shown once as a toast.
  * error: they have to do something before a VM can start.
@@ -169,7 +172,7 @@ export interface VmmApi {
   /** the VM's current screen as a PNG data: URL, null when it's off or QEMU isn't answering yet */
   preview(name: string): Promise<string | null>
   /** false when something on this PC already has 127.0.0.1:port bound for that protocol */
-  isPortFree(port: number, proto: 'tcp' | 'udp'): Promise<boolean>
+  portState(port: number, proto: 'tcp' | 'udp'): Promise<PortState>
   /** the screenshot as a data: URL */
   profileShot(name: string, tag: string): Promise<string | null>
   /** the command to type into a Linux guest once so Save state (hibernate) works there */

@@ -1,7 +1,7 @@
 import { createSocket, type Socket } from 'node:dgram'
 import { createServer, type AddressInfo } from 'node:net'
 import { describe, expect, it } from 'vitest'
-import { isPortFree } from '../src/main/vmRunner'
+import { isPortFree } from '../src/main/ports'
 
 /** Binds a udp socket, rejecting with the bind's own error instead of leaving it unhandled. */
 function bindUdp(port: number): Promise<Socket> {
