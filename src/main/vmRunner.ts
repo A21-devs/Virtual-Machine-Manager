@@ -191,7 +191,7 @@ export class VmRunner extends EventEmitter {
     proc.stdout?.pipe(log, { end: false })
     proc.stderr?.pipe(log, { end: false })
 
-    const entry: Running = { proc, qmp: null, qmpError: null, status: 'starting', startedAt: Date.now(), accel, agentPort, expectedExit: false, guestPowerOff: false, forwards: cfg.network === 'nat' ? cfg.forwards : [] }
+    const entry: Running = { proc, qmp: null, qmpError: null, status: 'starting', startedAt: Date.now(), accel, agentPort, expectedExit: false, guestPowerOff: false, forwards: cfg.network === 'nat' ? [...cfg.forwards] : [] }
     this.running.set(cfg.name, entry)
     this.setStatus(cfg.name, 'starting')
 
