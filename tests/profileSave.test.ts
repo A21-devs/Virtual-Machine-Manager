@@ -26,7 +26,8 @@ function setup(how: ExitKind | 'timeout') {
     markExpectedExit: vi.fn(),
     waitForPowerOff: vi.fn(async () => how),
     img: () => ({ snapshotCreate }),
-    start: vi.fn(async () => undefined)
+    start: vi.fn(async () => undefined),
+    startAfterWork: vi.fn(async () => 'started')
   }
   const onWork = vi.fn()
   return { cfg, paths, runner, snapshotCreate, onWork, profiles: new Profiles(paths, runner as unknown as VmRunner, onWork) }
@@ -38,7 +39,7 @@ describe('saving a session profile', () => {
     const p = await profiles.take(cfg, 'work', '')
     expect(p).toMatchObject({ label: 'work', kind: 'session', hasShot: true })
     expect(snapshotCreate).toHaveBeenCalledWith(cfg.diskPath, p.tag)
-    expect(runner.start).toHaveBeenCalled()
+    expect(runner.startAfterWork).toHaveBeenCalledWith(cfg)
   })
 
   it('makes no profile when the VM is forced off mid-save', async () => {
@@ -47,6 +48,7 @@ describe('saving a session profile', () => {
     expect(snapshotCreate).not.toHaveBeenCalled()
     // left off: booting it would just start fresh, the user decides
     expect(runner.start).not.toHaveBeenCalled()
+    expect(runner.startAfterWork).not.toHaveBeenCalled()
     expect(existsSync(join(paths.profiles, cfg.name, 'profiles.json'))).toBe(false)
     expect(profiles.isBusy(cfg.name)).toBe(false)
   })
