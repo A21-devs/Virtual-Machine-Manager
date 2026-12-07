@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { defaultConfig } from '@shared/config'
 import { dataPaths } from '../src/main/paths'
 import { VmRunner } from '../src/main/vmRunner'
@@ -64,5 +64,45 @@ describe('VmRunner.holdStarts', () => {
     await expect(runner.start({ ...cfg, name: 'renamed' })).rejects.toThrow('renamed was not started again')
     runner.holdStarts('renamed', false)
     await expect(runner.start({ ...cfg, name: 'renamed' })).rejects.not.toThrow('app is quitting')
+  })
+
+  describe('startAfterWork', () => {
+    /** the next crash event, which is how a put-off start that fails reports itself */
+    const nextCrash = () => new Promise<{ name: string; message: string }>((r) => runner.once('crash', r))
+
+    it("puts the start off while the quit flow holds the VM, and starts it on Don't quit", async () => {
+      runner.holdStarts('held', true)
+      expect(await runner.startAfterWork(cfg)).toBe('put off')
+      const crash = nextCrash()
+      runner.holdStarts('held', false)
+      // no QEMU here, so the start that now runs fails, and says so instead of vanishing
+      expect(await crash).toEqual({ name: 'held', message: expect.stringMatching(/QEMU/) })
+    })
+
+    it('starts at once when nothing holds the VM', async () => {
+      await expect(runner.startAfterWork(cfg)).rejects.toThrow(/QEMU/)
+    })
+
+    it("still fails for any other hold, and Don't quit starts nothing then", async () => {
+      runner.holdStarts('held', true, 'no disk yet')
+      runner.holdStarts('held', true)
+      await expect(runner.startAfterWork(cfg)).rejects.toThrow('no disk yet')
+      const crashed = vi.fn()
+      runner.on('crash', crashed)
+      runner.holdStarts('held', false)
+      runner.holdStarts('held', false, 'no disk yet')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(crashed).not.toHaveBeenCalled()
+      runner.off('crash', crashed)
+    })
+
+    it('keeps a put-off start through a rename', async () => {
+      runner.holdStarts('held', true)
+      await runner.startAfterWork(cfg)
+      runner.renameHolds('held', 'renamed')
+      const crash = nextCrash()
+      runner.holdStarts('renamed', false)
+      expect((await crash).name).toBe('renamed')
+    })
   })
 })

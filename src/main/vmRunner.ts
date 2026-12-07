@@ -85,6 +85,8 @@ export class VmRunner extends EventEmitter {
   private running = new Map<string, Running>()
   /** VMs that must not be started again and why, see holdStarts. A VM can be held for more than one reason */
   private held = new Map<string, string[]>()
+  /** starts put off while the quit flow held the VM, see startAfterWork */
+  private afterHold = new Map<string, VmConfig>()
   /** how each VM's latest run ended, settles when its QEMU exits */
   private exits = new Map<string, Promise<ExitKind>>()
 
@@ -370,8 +372,31 @@ export class VmRunner extends EventEmitter {
   holdStarts(name: string, hold: boolean, reason = quittingHold(name)): void {
     const reasons = (this.held.get(name) ?? []).filter((r) => r !== reason)
     if (hold) reasons.push(reason)
-    if (reasons.length) this.held.set(name, reasons)
-    else this.held.delete(name)
+    if (reasons.length) {
+      this.held.set(name, reasons)
+      return
+    }
+    this.held.delete(name)
+    // Don't quit: the start the finished work put off happens now
+    const cfg = this.afterHold.get(name)
+    if (!cfg) return
+    this.afterHold.delete(name)
+    this.start(cfg).catch((e: unknown) => this.emit('crash', { name, message: e instanceof Error ? e.message : String(e) }))
+  }
+
+  /**
+   * start() for work that ends by booting the guest again, like a session profile save. If only
+   * the quit flow holds the VM, the start is put off instead of failing: it happens when the hold
+   * is lifted (Don't quit) and never if the app quits. Any other hold still makes it fail.
+   */
+  async startAfterWork(cfg: VmConfig): Promise<'started' | 'put off'> {
+    const held = this.held.get(cfg.name)
+    if (held && held.every((r) => r === quittingHold(cfg.name))) {
+      this.afterHold.set(cfg.name, cfg)
+      return 'put off'
+    }
+    await this.start(cfg)
+    return 'started'
   }
 
   /** a renamed VM keeps its holds. The quitting reason names the VM, so it follows the new name */
@@ -380,6 +405,11 @@ export class VmRunner extends EventEmitter {
     if (!reasons || from === to) return
     this.held.delete(from)
     this.held.set(to, reasons.map((r) => (r === quittingHold(from) ? quittingHold(to) : r)))
+    const cfg = this.afterHold.get(from)
+    if (cfg) {
+      this.afterHold.delete(from)
+      this.afterHold.set(to, { ...cfg, name: to })
+    }
   }
 
   /** the guest is about to power itself off (hibernating), don't report that as a crash */
