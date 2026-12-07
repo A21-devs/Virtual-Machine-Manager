@@ -1,5 +1,5 @@
-import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, parse, resolve } from 'node:path'
 import { validateVmName, type PortForward, type VmConfig } from '@shared/config'
 import type { DataPaths } from './paths'
 import type { ImgSnapshot } from './qemuImg'
@@ -195,8 +195,44 @@ export async function resizeDisk(runner: VmRunner, cfg: VmConfig, sizeGB: number
   await img.resize(cfg.diskPath, sizeGB)
 }
 
+/** "D:" for a path on a drive, the \\server\share root for a network path */
+export function driveOf(path: string): string {
+  const root = parse(resolve(path)).root.replace(/[\\/]+$/, '')
+  return root || resolve(path)
+}
+
+const gbText = (n: number) => `${(n / GB).toFixed(n < 10 * GB ? 1 : 0)} GB`
+
+/**
+ * The reason a compact can't fit, or null. The new copy holds at most what the disk file
+ * holds now, so `need` is the disk's actual size. A leftover temp file from a compact that was
+ * cut off is overwritten, so its size counts as free.
+ */
+export function compactSpaceError(need: number, free: number, drive: string): string | null {
+  if (free >= need) return null
+  return `Compacting needs about ${gbText(need)} free on ${drive}, there's ${gbText(free)}. Free up some space and try again.`
+}
+
+/** Free bytes on the drive that holds `path`, or null if Windows won't say (then we just try). */
+function freeBytesAt(path: string): number | null {
+  try {
+    const s = statfsSync(dirname(path))
+    return s.bavail * s.bsize
+  } catch {
+    return null
+  }
+}
+
+function sizeOrZero(path: string): number {
+  try {
+    return statSync(path).size
+  } catch {
+    return 0
+  }
+}
+
 /** Rewrites the disk into a fresh file, which gives back the space the guest has freed. */
-export async function compactDisk(runner: VmRunner, cfg: VmConfig): Promise<{ before: number; after: number }> {
+export async function compactDisk(runner: VmRunner, cfg: VmConfig, freeAt: (path: string) => number | null = freeBytesAt): Promise<{ before: number; after: number }> {
   needOff(runner, cfg, 'compact its disk')
   if (!existsSync(cfg.diskPath)) throw new Error('This VM has no disk file yet')
   const img = runner.img()
@@ -205,6 +241,11 @@ export async function compactDisk(runner: VmRunner, cfg: VmConfig): Promise<{ be
   if (info.snapshots.length > 0) throw new Error(`Compacting would throw away this VM's ${snapshotWord(info.snapshots)}. Delete them first if you really want to.`)
   if (info.backingFile) throw new Error('This disk is a linked clone. Compacting it would copy the whole base disk into it.')
   const tmp = `${cfg.diskPath}${COMPACT_SUFFIX}`
+  const free = freeAt(cfg.diskPath)
+  if (free !== null) {
+    const tooFull = compactSpaceError(info.actualBytes, free + sizeOrZero(tmp), driveOf(cfg.diskPath))
+    if (tooFull) throw new Error(tooFull)
+  }
   try {
     // convert overwrites a leftover from a compact that was cut off
     await img.convert(cfg.diskPath, tmp)
