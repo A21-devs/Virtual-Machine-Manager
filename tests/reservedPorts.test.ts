@@ -1,6 +1,6 @@
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { parseExcludedRanges, portProblem, portState, windowsExcludedRanges } from '../src/main/ports'
+import { parseExcludedRanges, portHeldBy, portProblem, portState, windowsExcludedRanges } from '../src/main/ports'
 
 const NETSH = `
 Protocol tcp Port Exclusion Ranges
@@ -94,6 +94,14 @@ describe('portProblem', () => {
     expect(portProblem('reserved', 50010, 'tcp', 22)).toMatch(/^TCP port 50010 is reserved by Windows .* guest port 22\. Nothing is using it/)
     expect(portProblem('in-use', 2222, 'udp', 22)).toBe(
       "UDP port 2222 on this PC is already in use, so it can't be forwarded to guest port 22. Pick another host port under Hardware > Port forwarding."
+    )
+  })
+})
+
+describe('portHeldBy', () => {
+  it('names the running VM and what to do about it', () => {
+    expect(portHeldBy('Kali', 2222, 'tcp', 22)).toBe(
+      "Kali is running and already forwards TCP port 2222, so it can't be forwarded to guest port 22 as well. Power off Kali first, or pick another host port under Hardware > Port forwarding."
     )
   })
 })

@@ -114,6 +114,25 @@ describe.skipIf(!qemu)('VmRunner with real QEMU', () => {
     }
   }, 30_000)
 
+  it('names the running VM that already forwards a host port', async () => {
+    const hostPort = await freeTcpPort()
+    const fwd = [{ proto: 'tcp' as const, hostPort, guestPort: 22 }]
+    const first = { ...cfg, forwards: fwd }
+    const second = { ...cfg, name: 'it second vm', diskPath: join(paths.disks, 'it second vm.qcow2'), forwards: [{ ...fwd[0], guestPort: 80 }] }
+    await runner.start(first)
+    await waitFor(runner, first.name, 'running')
+    try {
+      expect(runner.forwardedBy({ proto: 'tcp', hostPort })).toBe(first.name)
+      expect(runner.forwardedBy({ proto: 'udp', hostPort })).toBeNull()
+      await expect(runner.start(second)).rejects.toThrow(`${first.name} is running and already forwards TCP port ${hostPort}`)
+      expect(runner.state(second.name).status).toBe('off')
+    } finally {
+      runner.kill(first.name)
+      await waitFor(runner, first.name, 'off')
+    }
+    expect(runner.forwardedBy({ proto: 'tcp', hostPort })).toBeNull()
+  }, 30_000)
+
   it('measures the memory and CPU of a running VM', async () => {
     await runner.start(cfg)
     await waitFor(runner, cfg.name, 'running')
