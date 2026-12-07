@@ -42,6 +42,14 @@ describe('windowsExcludedRanges', () => {
       expect(b).toBeLessThanOrEqual(65535)
     }
   })
+
+  it('shares one answer for a few seconds, per protocol', () => {
+    const t = Date.now() + 60_000 // past anything cached by the test above
+    const first = windowsExcludedRanges('tcp', t)
+    expect(windowsExcludedRanges('tcp', t + 9_000)).toBe(first)
+    expect(windowsExcludedRanges('udp', t + 9_000)).not.toBe(first)
+    expect(windowsExcludedRanges('tcp', t + 10_000)).not.toBe(first)
+  })
 })
 
 describe('portState', () => {

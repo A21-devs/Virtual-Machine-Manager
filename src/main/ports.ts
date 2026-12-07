@@ -37,21 +37,33 @@ export function parseExcludedRanges(text: string): [number, number][] {
   return ranges
 }
 
+/** how long one netsh answer is used. The ranges only change when WinNAT restarts or Windows does */
+const RANGES_TTL_MS = 10_000
+const rangesCache = new Map<'tcp' | 'udp', { at: number; ranges: Promise<[number, number][]> }>()
+
 /**
  * Ports Windows keeps for itself, mostly in blocks of 100 for Hyper-V (which WHPX needs) and
  * WinNAT. Nothing listens on them, but nothing else can either. The blocks can move at every
  * restart. Empty when netsh can't be run.
+ *
+ * The port forward editor asks on every key press, for every forward, so one answer (or one
+ * netsh still running) is shared for a few seconds instead of starting a netsh each time.
  */
-export function windowsExcludedRanges(proto: 'tcp' | 'udp'): Promise<[number, number][]> {
-  return new Promise((resolve) => {
+export function windowsExcludedRanges(proto: 'tcp' | 'udp', now = Date.now()): Promise<[number, number][]> {
+  const hit = rangesCache.get(proto)
+  // a clock that went back counts as stale
+  if (hit && now >= hit.at && now - hit.at < RANGES_TTL_MS) return hit.ranges
+  const ranges = new Promise<[number, number][]>((resolve) => {
     execFile('netsh', ['int', 'ipv4', 'show', 'excludedportrange', `protocol=${proto}`], { windowsHide: true, timeout: 5000 }, (err, stdout) =>
       resolve(err ? [] : parseExcludedRanges(stdout))
     )
   })
+  rangesCache.set(proto, { at: now, ranges })
+  return ranges
 }
 
 /** free, taken by a program, or reserved by Windows. Only asks netsh when the port isn't free */
-export async function portState(port: number, proto: 'tcp' | 'udp', ranges = windowsExcludedRanges): Promise<PortState> {
+export async function portState(port: number, proto: 'tcp' | 'udp', ranges: (proto: 'tcp' | 'udp') => Promise<[number, number][]> = windowsExcludedRanges): Promise<PortState> {
   if (await isPortFree(port, proto)) return 'free'
   const reserved = (await ranges(proto)).some(([a, b]) => port >= a && port <= b)
   return reserved ? 'reserved' : 'in-use'
