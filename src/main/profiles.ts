@@ -192,8 +192,9 @@ export class Profiles {
     const meta = this.readMeta(cfg.name)
     meta[tag] = { label: clean, note, created: Date.now(), session: true }
     this.writeMeta(cfg.name, meta)
-    // pick up right where it was, so saving a profile doesn't end the session
-    await this.runner.start(cfg)
+    // pick up right where it was, so saving a profile doesn't end the session. During a quit that
+    // no longer waits for this save, the boot waits for Don't quit: the profile is made either way
+    await this.runner.startAfterWork(cfg)
     return { tag, label: clean, note, created: meta[tag].created, kind: 'session', hasShot: existsSync(this.shotFile(cfg.name, tag)) }
   }
 
