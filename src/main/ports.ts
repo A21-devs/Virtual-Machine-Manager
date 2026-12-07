@@ -69,6 +69,11 @@ export async function portState(port: number, proto: 'tcp' | 'udp', ranges: (pro
   return reserved ? 'reserved' : 'in-use'
 }
 
+/** the error at Power on when the port is taken by another VM of this app that is running */
+export function portHeldBy(vm: string, port: number, proto: 'tcp' | 'udp', guestPort: number): string {
+  return `${vm} is running and already forwards ${proto.toUpperCase()} port ${port}, so it can't be forwarded to guest port ${guestPort} as well. Power off ${vm} first, or pick another host port under Hardware > Port forwarding.`
+}
+
 /** why a port forward can't use its host port, for the error at Power on */
 export function portProblem(state: Exclude<PortState, 'free'>, port: number, proto: 'tcp' | 'udp', guestPort: number): string {
   const p = `${proto.toUpperCase()} port ${port}`
