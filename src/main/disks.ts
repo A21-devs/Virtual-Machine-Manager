@@ -85,6 +85,12 @@ export interface StuckClone {
   message: string
 }
 
+/** what the user is told about a linked clone that was put right at startup */
+export interface CloneNote {
+  title: string
+  body: string
+}
+
 /**
  * Finishes or undoes linked clones the app was stopped in the middle of. A linked clone moves
  * the source's disk to the base before it creates the overlays, and cut off in between, the
@@ -96,18 +102,19 @@ export interface StuckClone {
  *   of the base, so make the base read-only like a finished clone does, and drop the new VM's
  *   overlay if no VM got saved with it
  *
- * Call it at startup before any VM can start. Returns what it did, for the log, and what it
- * couldn't do, which the user has to hear about: in that case a VM may have no disk.
+ * Call it at startup before any VM can start. Returns what it did, for the log, what it couldn't
+ * do, in which case a VM may have no disk, and notes for the user: a clone they started is gone.
  */
-export function recoverLinkedClones(disksDir: string, library: VmConfig[]): { done: string[]; stuck: StuckClone[] } {
+export function recoverLinkedClones(disksDir: string, library: VmConfig[]): { done: string[]; stuck: StuckClone[]; notes: CloneNote[] } {
   let names: string[]
   try {
     names = readdirSync(disksDir).filter((f) => f.toLowerCase().endsWith(LINK_SUFFIX))
   } catch {
-    return { done: [], stuck: [] } // folder missing
+    return { done: [], stuck: [], notes: [] } // folder missing
   }
   const done: string[] = []
   const stuck: StuckClone[] = []
+  const notes: CloneNote[] = []
   for (const f of names) {
     const file = join(disksDir, f)
     let m: LinkMarker
@@ -120,10 +127,17 @@ export function recoverLinkedClones(disksDir: string, library: VmConfig[]): { do
     try {
       // half-written overlays, see cloneVm. The disks folder scan gets the new VM's, not the source's
       for (const f of [m.diskPath, m.target]) tryRemove(`${f}${CLONE_SUFFIX}`)
+      // the clone is named after its overlay, see cloneVm
+      const source = library.find((c) => samePath(c.diskPath, m.diskPath))?.name ?? basename(m.diskPath)
+      const copy = basename(m.target).replace(/\.qcow2$/i, '')
       if (!existsSync(m.diskPath)) {
         if (existsSync(m.base)) {
           renameSync(m.base, m.diskPath)
           done.push(`moved ${m.base} back to ${m.diskPath}`)
+          notes.push({
+            title: `The linked clone ${copy} wasn't made`,
+            body: `The app was closed while it was cloning ${source}. ${source}'s disk is back where it was and nothing on it changed. Clone it again to make the copy.`
+          })
         }
         tryRemove(m.target) // an overlay is only made after the source's, so this is a no-op
       } else {
@@ -131,6 +145,10 @@ export function recoverLinkedClones(disksDir: string, library: VmConfig[]): { do
         if (existsSync(m.target) && !library.some((c) => samePath(c.diskPath, m.target))) {
           tryRemove(m.target)
           done.push(`removed ${m.target}, a linked clone that was never saved`)
+          notes.push({
+            title: `The linked clone ${copy} wasn't made`,
+            body: `The app was closed just before the clone of ${source} was saved, so its half-made disk was removed. ${source} works as before, now as a linked clone on ${m.base}. Clone it again to make the copy.`
+          })
         }
       }
       rmSync(file)
@@ -145,7 +163,7 @@ export function recoverLinkedClones(disksDir: string, library: VmConfig[]): { do
       }
     }
   }
-  return { done, stuck }
+  return { done, stuck, notes }
 }
 
 function needOff(runner: VmRunner, cfg: VmConfig, what: string): void {
