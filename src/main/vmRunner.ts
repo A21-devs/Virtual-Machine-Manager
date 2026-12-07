@@ -5,10 +5,10 @@ import { createServer } from 'node:net'
 import { constants, setPriority, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
-import type { VmConfig } from '@shared/config'
+import type { PortForward, VmConfig } from '@shared/config'
 import { buildQemuArgs } from '@shared/qemuArgs'
 import type { VmRuntimeState, VmStatus } from '@shared/ipc'
-import { portProblem, portState } from './ports'
+import { portHeldBy, portProblem, portState } from './ports'
 import { QmpClient } from './qmp'
 import { QemuImg } from './qemuImg'
 import { detectAccel, qemuImgFor, qemuShareFor, type DataPaths } from './paths'
@@ -25,6 +25,8 @@ interface Running {
   expectedExit: boolean
   /** QEMU sent SHUTDOWN with guest: true, the guest powered itself off (or finished hibernating) */
   guestPowerOff: boolean
+  /** the host ports this QEMU was started with, so a VM refused one can be told who has it */
+  forwards: PortForward[]
 }
 
 /** How a VM's QEMU went away: the guest turned itself off, or anything else (quit, kill, crash). */
@@ -132,6 +134,12 @@ export class VmRunner extends EventEmitter {
     return this.running.has(name)
   }
 
+  /** the running VM whose QEMU forwards the same host port, or null */
+  forwardedBy(f: Pick<PortForward, 'proto' | 'hostPort'>): string | null {
+    for (const [name, r] of this.running) if (r.forwards.some((g) => g.proto === f.proto && g.hostPort === f.hostPort)) return name
+    return null
+  }
+
   accelOf(name: string): 'whpx' | 'tcg' | null {
     return this.running.get(name)?.accel ?? null
   }
@@ -153,7 +161,10 @@ export class VmRunner extends EventEmitter {
     if (cfg.network === 'nat') {
       for (const f of cfg.forwards) {
         const state = await portState(f.hostPort, f.proto)
-        if (state !== 'free') throw new Error(portProblem(state, f.hostPort, f.proto, f.guestPort))
+        if (state === 'free') continue
+        // most often the one holding it is another VM of ours with the same forward
+        const holder = state === 'in-use' ? this.forwardedBy(f) : null
+        throw new Error(holder ? portHeldBy(holder, f.hostPort, f.proto, f.guestPort) : portProblem(state, f.hostPort, f.proto, f.guestPort))
       }
     }
 
@@ -180,7 +191,7 @@ export class VmRunner extends EventEmitter {
     proc.stdout?.pipe(log, { end: false })
     proc.stderr?.pipe(log, { end: false })
 
-    const entry: Running = { proc, qmp: null, qmpError: null, status: 'starting', startedAt: Date.now(), accel, agentPort, expectedExit: false, guestPowerOff: false }
+    const entry: Running = { proc, qmp: null, qmpError: null, status: 'starting', startedAt: Date.now(), accel, agentPort, expectedExit: false, guestPowerOff: false, forwards: cfg.network === 'nat' ? cfg.forwards : [] }
     this.running.set(cfg.name, entry)
     this.setStatus(cfg.name, 'starting')
 
