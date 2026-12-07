@@ -26,6 +26,8 @@ interface Props {
   status: VmStatus
   toast: PushToast
   onDiskChanged: () => void
+  /** the rest of the library, for the port forward notes */
+  others: VmConfig[]
 }
 
 export default function Hardware(props: Props) {
@@ -150,7 +152,7 @@ export default function Hardware(props: Props) {
                 : 'Only used with NAT networking. You can set them up now, they start working once Network is NAT'
             }
           >
-            <PortForwards forwards={form.forwards} checkPorts={!locked} onChange={(f) => set('forwards', f)} />
+            <PortForwards forwards={form.forwards} checkPorts={!locked} others={props.others} onChange={(f) => set('forwards', f)} />
           </Row>
         </Group>
 

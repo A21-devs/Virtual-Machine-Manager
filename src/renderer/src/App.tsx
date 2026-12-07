@@ -352,6 +352,7 @@ export default function App() {
             toast={toasts.push}
             onNeedsSetup={(reason) => setSetupFor({ vm: current, reason })}
             onDiskChanged={refresh}
+            others={vms.filter((v) => v !== current)}
           />
         ) : (
           <main className="empty">
