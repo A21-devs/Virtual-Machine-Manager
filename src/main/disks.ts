@@ -201,14 +201,22 @@ export function driveOf(path: string): string {
   return root || resolve(path)
 }
 
-const gbText = (n: number) => `${(n / GB).toFixed(n < 10 * GB ? 1 : 0)} GB`
+function gbText(n: number): string {
+  const tenths = Math.round((n / GB) * 10) / 10
+  return `${tenths < 10 ? tenths.toFixed(1) : Math.round(tenths)} GB`
+}
+
+/** Left free on top of the copy, so a compact never runs the drive (maybe C:) down to nothing. */
+export const COMPACT_HEADROOM = 512 * 1024 ** 2
 
 /**
  * The reason a compact can't fit, or null. The new copy holds at most what the disk file
- * holds now, so `need` is the disk's actual size. A leftover temp file from a compact that was
- * cut off is overwritten, so its size counts as free.
+ * holds now plus a little qcow2 metadata, so `size` is the disk's actual size and the check
+ * adds COMPACT_HEADROOM. A leftover temp file from a compact that was cut off is overwritten,
+ * so the caller counts its size as free.
  */
-export function compactSpaceError(need: number, free: number, drive: string): string | null {
+export function compactSpaceError(size: number, free: number, drive: string): string | null {
+  const need = size + COMPACT_HEADROOM
   if (free >= need) return null
   return `Compacting needs about ${gbText(need)} free on ${drive}, there's ${gbText(free)}. Free up some space and try again.`
 }
