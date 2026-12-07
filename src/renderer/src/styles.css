@@ -33,6 +33,8 @@ button:disabled { cursor: default; }
 .muted { color: var(--text-3); font-size: 12px; }
 .spacer { flex: 1; }
 .warn-text { color: var(--warn); }
+/* quieter than a warning, but still readable at table size (text-3 is under 4.5:1 there) */
+.note-text { color: var(--text-2); }
 
 .app { display: flex; flex-direction: column; height: 100%; }
 

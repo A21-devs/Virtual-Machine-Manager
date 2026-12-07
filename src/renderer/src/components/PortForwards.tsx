@@ -121,7 +121,7 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
                     </button>
                   </td>
                   {note && (
-                    <td id={noteId} className={err ? 'prop-error' : busy ? 'warn-text' : 'muted'}>
+                    <td id={noteId} className={err ? 'prop-error' : busy ? 'warn-text' : 'note-text'}>
                       {note}
                     </td>
                   )}
