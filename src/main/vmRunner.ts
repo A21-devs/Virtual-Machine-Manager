@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createWriteStream, existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
-import { createSocket } from 'node:dgram'
 import { createServer } from 'node:net'
 import { constants, setPriority, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,6 +8,7 @@ import { EventEmitter } from 'node:events'
 import type { VmConfig } from '@shared/config'
 import { buildQemuArgs } from '@shared/qemuArgs'
 import type { VmRuntimeState, VmStatus } from '@shared/ipc'
+import { portProblem, portState } from './ports'
 import { QmpClient } from './qmp'
 import { QemuImg } from './qemuImg'
 import { detectAccel, qemuImgFor, qemuShareFor, type DataPaths } from './paths'
@@ -76,26 +76,6 @@ export function bootFailure(stderr: string, code: number | null, sound: boolean)
   const msg = stderr.trim() || `QEMU exited with code ${code}`
   if (sound && /audio|dsound/i.test(stderr)) return `Could not open the host's sound output. Turn off Sound on the Hardware tab to start without audio. QEMU said: ${msg}`
   return msg
-}
-
-/** true when nothing has 127.0.0.1:port bound for that protocol, which is where port forwards bind */
-export function isPortFree(port: number, proto: 'tcp' | 'udp' = 'tcp'): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (proto === 'udp') {
-      const sock = createSocket('udp4')
-      sock.unref()
-      sock.once('error', () => {
-        sock.close()
-        resolve(false)
-      })
-      sock.bind(port, '127.0.0.1', () => sock.close(() => resolve(true)))
-      return
-    }
-    const srv = createServer()
-    srv.unref()
-    srv.once('error', () => resolve(false))
-    srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true)))
-  })
 }
 
 /** why start() refuses a VM the quit flow is holding */
@@ -170,9 +150,8 @@ export class VmRunner extends EventEmitter {
     // QEMU only says "could not set up host forwarding rule" and quits, so check first and name the port
     if (cfg.network === 'nat') {
       for (const f of cfg.forwards) {
-        if (!(await isPortFree(f.hostPort, f.proto))) {
-          throw new Error(`${f.proto.toUpperCase()} port ${f.hostPort} on this PC is already in use, so it can't be forwarded to guest port ${f.guestPort}. Pick another host port under Hardware > Port forwarding.`)
-        }
+        const state = await portState(f.hostPort, f.proto)
+        if (state !== 'free') throw new Error(portProblem(state, f.hostPort, f.proto, f.guestPort))
       }
     }
 

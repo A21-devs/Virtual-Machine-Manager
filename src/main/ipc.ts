@@ -3,18 +3,19 @@ import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
-import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type StartupNote, type VmWork, type VmWorkState } from '@shared/ipc'
+import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type PortState, type SaveStateResult, type StartResult, type StartupNote, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk, samePath } from './disks'
 import { runAutostart } from './autostart'
 import { GuestSetupServer } from './guestSetup'
 import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
 import { detectAccel, findQemu, qemuVersion, type DataPaths } from './paths'
+import { portState } from './ports'
 import { Profiles } from './profiles'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from './settings'
 import { deleteConfig, deleteLog, freeDiskPath, listConfigs, logFile, moveLog, saveConfig } from './store'
 import { UsageSampler } from './usage'
-import { QUICKSAVE, VmRunner, isPortFree } from './vmRunner'
+import { QUICKSAVE, VmRunner } from './vmRunner'
 
 /** What the rest of the main process needs from the IPC layer. */
 export interface Backend {
@@ -340,8 +341,8 @@ export function registerIpc(ctx: IpcContext): Backend {
     return png ? `data:image/png;base64,${png.toString('base64')}` : null
   })
   // the port forward editor warns about host ports something else already has
-  ipcMain.handle('isPortFree', (_e, port: unknown, proto: unknown) =>
-    typeof port === 'number' && validPort(port) ? isPortFree(port, proto === 'udp' ? 'udp' : 'tcp') : false
+  ipcMain.handle('portState', (_e, port: unknown, proto: unknown): Promise<PortState> | PortState =>
+    typeof port === 'number' && validPort(port) ? portState(port, proto === 'udp' ? 'udp' : 'tcp') : 'in-use'
   )
   ipcMain.handle('openDataFolder', () => shell.openPath(paths.root))
   // openPath reports failures as a string instead of throwing, hand it to the renderer to show

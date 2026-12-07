@@ -9,7 +9,8 @@ import { defaultConfig } from '@shared/config'
 import type { VmRuntimeState } from '@shared/ipc'
 import { dataPaths, findQemu } from '../../src/main/paths'
 import { UsageSampler } from '../../src/main/usage'
-import { VmRunner, isPortFree } from '../../src/main/vmRunner'
+import { isPortFree } from '../../src/main/ports'
+import { VmRunner } from '../../src/main/vmRunner'
 
 const freeTcpPort = () =>
   new Promise<number>((resolve) => {

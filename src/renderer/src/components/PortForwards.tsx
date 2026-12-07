@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { validPort, type PortForward } from '@shared/config'
+import type { PortState } from '@shared/ipc'
 
 interface Props {
   forwards: PortForward[]
@@ -23,21 +24,27 @@ export function forwardError(list: PortForward[], i: number): string | null {
   return null
 }
 
+const takenText = {
+  'in-use': 'In use on this PC right now',
+  // nothing is listening, so "in use" would send the user looking for a program that isn't there
+  reserved: 'Reserved by Windows, pick another port'
+} as const
+
 export default function PortForwards({ forwards, onChange, checkPorts }: Props) {
   // keyed "tcp:2222", the same port number can be free on one protocol and taken on the other
-  const [inUse, setInUse] = useState<Record<string, boolean>>({})
+  const [taken, setTaken] = useState<Record<string, PortState>>({})
   const idBase = useId()
 
   // warn about host ports something else on this PC already has bound
   useEffect(() => {
     if (!checkPorts) {
-      setInUse({})
+      setTaken({})
       return
     }
     let live = true
     const valid = forwards.filter((f) => validPort(f.hostPort))
-    Promise.all(valid.map(async (f) => [`${f.proto}:${f.hostPort}`, !(await window.vmm.isPortFree(f.hostPort, f.proto))] as const)).then(
-      (pairs) => live && setInUse(Object.fromEntries(pairs))
+    Promise.all(valid.map(async (f) => [`${f.proto}:${f.hostPort}`, await window.vmm.portState(f.hostPort, f.proto)] as const)).then(
+      (pairs) => live && setTaken(Object.fromEntries(pairs))
     )
     return () => {
       live = false
@@ -71,7 +78,8 @@ export default function PortForwards({ forwards, onChange, checkPorts }: Props) 
           <tbody>
             {forwards.map((f, i) => {
               const err = forwardError(forwards, i)
-              const busy = !err && inUse[`${f.proto}:${f.hostPort}`]
+              const state = taken[`${f.proto}:${f.hostPort}`]
+              const busy = !err && state !== undefined && state !== 'free' ? takenText[state] : null
               const noteId = `${idBase}-${i}`
               // screen readers announce the row's problem with the port inputs, not only as a cell at the end
               const described = err || busy ? noteId : undefined
@@ -94,7 +102,7 @@ export default function PortForwards({ forwards, onChange, checkPorts }: Props) 
                       <Trash2 size={14} />
                     </button>
                   </td>
-                  {(err || busy) && <td id={noteId} className={err ? 'prop-error' : 'warn-text'}>{err ?? 'In use on this PC right now'}</td>}
+                  {(err || busy) && <td id={noteId} className={err ? 'prop-error' : 'warn-text'}>{err ?? busy}</td>}
                 </tr>
               )
             })}
