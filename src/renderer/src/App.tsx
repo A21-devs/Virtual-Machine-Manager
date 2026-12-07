@@ -93,7 +93,8 @@ export default function App() {
     window.vmm
       .startupNotes()
       .then((notes) => {
-        for (const n of notes) toasts.push(n.kind, n.title, n.body)
+        // they show while the window is still opening, so they wait to be read
+        for (const n of notes) toasts.push(n.kind, n.title, n.body, { sticky: true })
       })
       .catch(() => undefined) // only notes, the app works without them
     return () => {
