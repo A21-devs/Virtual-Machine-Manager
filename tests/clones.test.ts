@@ -141,9 +141,13 @@ describe('linked clone cut off mid-way', () => {
     // where the app stopped: the source's disk is gone, the base and the marker are there
     expect(existsSync(src.diskPath)).toBe(false)
     expect(markers(paths.disks)).toHaveLength(1)
-    const { done, stuck } = recoverLinkedClones(paths.disks, [src])
+    const { done, stuck, notes } = recoverLinkedClones(paths.disks, [src])
     expect(done[0]).toMatch(/^moved .*\.base-.*\.qcow2 back to /)
     expect(stuck).toEqual([])
+    // told by name, so the user knows why there is no copy in the library
+    expect(notes).toHaveLength(1)
+    expect(notes[0].title).toBe("The linked clone Kali copy wasn't made")
+    expect(notes[0].body).toContain("Kali's disk is back where it was")
     expect(existsSync(src.diskPath)).toBe(true)
     expect(readdirSync(paths.disks)).toEqual(['Kali.qcow2'])
   })
@@ -185,7 +189,9 @@ describe('linked clone cut off mid-way', () => {
     ).rejects.toThrow('stopped here')
     expect(existsSync(join(paths.disks, 'Kali copy.qcow2'))).toBe(true)
     expect(markers(paths.disks)).toHaveLength(1)
-    const { done } = recoverLinkedClones(paths.disks, [src])
+    const { done, notes } = recoverLinkedClones(paths.disks, [src])
+    expect(notes.map((n) => n.title)).toEqual(["The linked clone Kali copy wasn't made"])
+    expect(notes[0].body).toContain('Kali works as before')
     expect(done).toEqual([`removed ${join(paths.disks, 'Kali copy.qcow2')}, a linked clone that was never saved`])
     const base = readdirSync(paths.disks).find((f) => f.includes('.base-'))!
     expect(readdirSync(paths.disks).sort()).toEqual([base, 'Kali.qcow2'].sort())
@@ -205,16 +211,16 @@ describe('linked clone cut off mid-way', () => {
     // the marker is still there while the config is saved, and gone after
     expect(markerAtSave).toBe(1)
     expect(markers(paths.disks)).toEqual([])
-    expect(recoverLinkedClones(paths.disks, [src, copy])).toEqual({ done: [], stuck: [] })
+    expect(recoverLinkedClones(paths.disks, [src, copy])).toEqual({ done: [], stuck: [], notes: [] })
     expect(existsSync(copy.diskPath)).toBe(true)
   })
 
   it('leaves a marker it cannot read and copes with a missing folder', () => {
     const paths = dataPaths(root)
     writeFileSync(join(paths.disks, `x.base-1.qcow2${LINK_SUFFIX}`), 'not json')
-    expect(recoverLinkedClones(paths.disks, [])).toEqual({ done: [], stuck: [] })
+    expect(recoverLinkedClones(paths.disks, [])).toEqual({ done: [], stuck: [], notes: [] })
     expect(markers(paths.disks)).toHaveLength(1)
-    expect(recoverLinkedClones(join(root, 'nope'), [])).toEqual({ done: [], stuck: [] })
+    expect(recoverLinkedClones(join(root, 'nope'), [])).toEqual({ done: [], stuck: [], notes: [] })
   })
 
   it("says so when it can't move the disk back, and keeps the marker", () => {
@@ -225,8 +231,9 @@ describe('linked clone cut off mid-way', () => {
     const diskPath = join(root, 'gone', 'Kali.qcow2')
     const target = join(paths.disks, 'Kali copy.qcow2')
     writeFileSync(join(paths.disks, `Kali.base-1.qcow2${LINK_SUFFIX}`), JSON.stringify({ diskPath, base, target }))
-    const { done, stuck } = recoverLinkedClones(paths.disks, [])
+    const { done, stuck, notes } = recoverLinkedClones(paths.disks, [])
     expect(done).toEqual([])
+    expect(notes).toEqual([])
     expect(stuck).toHaveLength(1)
     expect(stuck[0].diskPath).toBe(diskPath)
     expect(stuck[0].message).toContain(`Move ${base} back to ${diskPath}`)

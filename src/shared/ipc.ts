@@ -84,6 +84,16 @@ export interface AutostartIssue {
 }
 
 /**
+ * Something the app put right at startup that the user should hear about, shown once as a toast.
+ * error: they have to do something before a VM can start.
+ */
+export interface StartupNote {
+  kind: 'info' | 'error'
+  title: string
+  body: string
+}
+
+/**
  * A named save point ("profile"), stored as an internal qcow2 snapshot.
  * session = taken while running: the guest hibernated first, so launching it brings back
  *           everything that was open.
@@ -139,6 +149,8 @@ export interface VmmApi {
    * events. Only the first call per app run does anything, later ones return [].
    */
   autostart(): Promise<AutostartIssue[]>
+  /** what startup put right, see StartupNote. Only the first call per app run returns anything */
+  startupNotes(): Promise<StartupNote[]>
   power(name: string, action: PowerAction): Promise<void>
   states(): Promise<VmRuntimeState[]>
   /** VMs with a profile operation or disk work running, and for a launch or delete which profile */

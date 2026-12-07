@@ -7,7 +7,8 @@ export interface Toast {
   title: string
   body?: string
 }
-export type PushToast = (kind: ToastKind, title: string, body?: string) => void
+/** sticky: stays until clicked even when it isn't an error, for something the user must not miss */
+export type PushToast = (kind: ToastKind, title: string, body?: string, opts?: { sticky?: boolean }) => void
 
 let nextId = 1
 
@@ -15,11 +16,11 @@ export function useToasts() {
   const [items, setItems] = useState<Toast[]>([])
   const dismiss = useCallback((id: number) => setItems((cur) => cur.filter((t) => t.id !== id)), [])
   const push = useCallback<PushToast>(
-    (kind, title, body) => {
+    (kind, title, body, opts) => {
       const id = nextId++
       setItems((cur) => [...cur, { id, kind, title, body }])
       // errors stay until closed, they usually have something worth reading
-      if (kind !== 'error') setTimeout(() => dismiss(id), 3500)
+      if (kind !== 'error' && !opts?.sticky) setTimeout(() => dismiss(id), 3500)
     },
     [dismiss]
   )

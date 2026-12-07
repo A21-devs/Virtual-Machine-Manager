@@ -89,6 +89,7 @@ export function installMockApi(): void {
       vms = vms.filter((v) => v.name !== name)
     },
     autostart: async () => [],
+    startupNotes: async () => [],
     start: async (name, opts) => {
       notBusy(name)
       const resumed = Boolean(opts?.resume && saved.delete(name))
