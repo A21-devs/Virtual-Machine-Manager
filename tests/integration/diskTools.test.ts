@@ -47,6 +47,17 @@ describe.skipIf(!qemu)('disk tools with real qemu-img', () => {
     expect(existsSync(`${cfg.diskPath}.compact.tmp`)).toBe(false)
   })
 
+  it('refuses to compact before writing anything when the drive is too full', async () => {
+    const cfg = vm('full drive vm')
+    await runner.img().create(cfg.diskPath, 2)
+    const before = (await runner.img().info(cfg.diskPath)).actualBytes
+    await expect(compactDisk(runner, cfg, () => 0)).rejects.toThrow(/needs about .* free on/)
+    expect(existsSync(`${cfg.diskPath}.compact.tmp`)).toBe(false)
+    expect((await runner.img().info(cfg.diskPath)).actualBytes).toBe(before)
+    // free space Windows won't report is no reason to refuse
+    await expect(compactDisk(runner, cfg, () => null)).resolves.toBeTruthy()
+  })
+
   it('refuses to resize or compact a disk with a save state, and names it', async () => {
     const cfg = vm('saved vm')
     await runner.img().create(cfg.diskPath, 2)
