@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
-import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type VmWork, type VmWorkState } from '@shared/ipc'
+import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type SaveStateResult, type StartResult, type StartupNote, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk, samePath } from './disks'
 import { runAutostart } from './autostart'
@@ -71,8 +71,12 @@ export function registerIpc(ctx: IpcContext): Backend {
   // and a linked clone stopped between moving the source's disk and making the overlays
   const relinked = recoverLinkedClones(paths.disks, listConfigs(paths))
   if (relinked.done.length) console.log(`put right unfinished linked clones: ${relinked.done.join('; ')}`)
+  // the console isn't there in the installed app, so the ones that matter to the user go to the
+  // renderer too. Deleted temp files above don't: nothing the user did is missing
+  let startupNotes: StartupNote[] = relinked.notes.map((n) => ({ kind: 'info', ...n }))
   for (const s of relinked.stuck) {
     console.warn(s.message)
+    startupNotes.push({ kind: 'error', title: "A VM's disk isn't back in place", body: s.message })
     // a Power on would make a blank disk where the real one should go back
     for (const c of listConfigs(paths)) if (samePath(c.diskPath, s.diskPath)) runner.holdStarts(c.name, true, s.message)
   }
@@ -256,6 +260,13 @@ export function registerIpc(ctx: IpcContext): Backend {
     if (autostarted) return Promise.resolve([])
     autostarted = true
     return runAutostart(listConfigs(paths), startVm)
+  })
+
+  // like autostart: once, so a reload of the window doesn't show them again
+  ipcMain.handle('startupNotes', (): StartupNote[] => {
+    const notes = startupNotes
+    startupNotes = []
+    return notes
   })
 
   ipcMain.handle('saveState', async (_e, name: string): Promise<SaveStateResult> => {

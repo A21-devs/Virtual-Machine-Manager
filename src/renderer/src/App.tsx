@@ -89,6 +89,13 @@ export default function App() {
         }
       })
       .catch((e) => toasts.push('error', 'Auto-start failed', errText(e)))
+    // a linked clone startup had to put right: the copy the user asked for isn't there
+    window.vmm
+      .startupNotes()
+      .then((notes) => {
+        for (const n of notes) toasts.push(n.kind, n.title, n.body)
+      })
+      .catch(() => undefined) // only notes, the app works without them
     return () => {
       offState()
       offWork()

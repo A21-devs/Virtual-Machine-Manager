@@ -27,6 +27,7 @@ const api: VmmApi = {
   remove: (name) => ipcRenderer.invoke('remove', name),
   start: (name, opts) => ipcRenderer.invoke('start', name, opts),
   autostart: () => ipcRenderer.invoke('autostart'),
+  startupNotes: () => ipcRenderer.invoke('startupNotes'),
   power: (name, action) => ipcRenderer.invoke('power', name, action),
   states: () => ipcRenderer.invoke('states'),
   vmWork: () => ipcRenderer.invoke('vmWork'),
