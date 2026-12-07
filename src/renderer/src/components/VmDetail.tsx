@@ -24,6 +24,8 @@ interface Props {
   /** for a profile launch or delete, the tag of the profile */
   workTag: string | null
   onDirtyChange: (dirty: boolean) => void
+  /** every other VM, Hardware points out host ports they forward too */
+  others: VmConfig[]
   toast: PushToast
   onNeedsSetup: (reason: string) => void
   /** Grow disk saved a new size, reload the library */
@@ -121,6 +123,7 @@ export default function VmDetail(props: Props) {
             status={status}
             toast={props.toast}
             onDiskChanged={props.onDiskChanged}
+            others={props.others}
           />
         )}
         {tab === 'profiles' && <Profiles vm={vm} status={status} work={props.work} workTag={props.workTag} toast={props.toast} onNeedsSetup={props.onNeedsSetup} />}

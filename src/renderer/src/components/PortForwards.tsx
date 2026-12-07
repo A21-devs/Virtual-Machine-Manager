@@ -8,6 +8,8 @@ interface Props {
   onChange: (f: PortForward[]) => void
   /** off while the VM runs, its own QEMU holds these ports then and every row would say "in use" */
   checkPorts: boolean
+  /** every other VM in the library, to point out host ports they are set up to use too */
+  others: { name: string; forwards: PortForward[] }[]
 }
 
 const PRESETS: { label: string; f: PortForward }[] = [
@@ -24,13 +26,26 @@ export function forwardError(list: PortForward[], i: number): string | null {
   return null
 }
 
+/**
+ * "Kali also uses TCP 2222" when other VMs forward the same host port, or null. Only a note:
+ * both VMs can be kept as long as they don't run at the same time.
+ */
+export function sharedText(f: PortForward, others: Props['others']): string | null {
+  const names = others.filter((o) => o.forwards.some((g) => g.proto === f.proto && g.hostPort === f.hostPort)).map((o) => o.name)
+  if (names.length === 0) return null
+  const port = `${f.proto.toUpperCase()} ${f.hostPort}`
+  if (names.length === 1) return `${names[0]} also uses ${port}`
+  if (names.length === 2) return `${names[0]} and ${names[1]} also use ${port}`
+  return `${names[0]} and ${names.length - 1} other VMs also use ${port}`
+}
+
 const takenText = {
   'in-use': 'In use on this PC right now',
   // nothing is listening, so "in use" would send the user looking for a program that isn't there
   reserved: 'Reserved by Windows, pick another port'
 } as const
 
-export default function PortForwards({ forwards, onChange, checkPorts }: Props) {
+export default function PortForwards({ forwards, onChange, checkPorts, others }: Props) {
   // keyed "tcp:2222", the same port number can be free on one protocol and taken on the other
   const [taken, setTaken] = useState<Record<string, PortState>>({})
   const idBase = useId()
@@ -80,9 +95,12 @@ export default function PortForwards({ forwards, onChange, checkPorts }: Props) 
               const err = forwardError(forwards, i)
               const state = taken[`${f.proto}:${f.hostPort}`]
               const busy = !err && state !== undefined && state !== 'free' ? takenText[state] : null
+              // taken on the PC says more than "set up on another VM", that VM may be the one holding it
+              const shared = !err && !busy ? sharedText(f, others) : null
+              const note = err ?? busy ?? shared
               const noteId = `${idBase}-${i}`
               // screen readers announce the row's problem with the port inputs, not only as a cell at the end
-              const described = err || busy ? noteId : undefined
+              const described = note ? noteId : undefined
               return (
                 <tr key={i}>
                   <td>
@@ -102,7 +120,11 @@ export default function PortForwards({ forwards, onChange, checkPorts }: Props) 
                       <Trash2 size={14} />
                     </button>
                   </td>
-                  {(err || busy) && <td id={noteId} className={err ? 'prop-error' : 'warn-text'}>{err ?? busy}</td>}
+                  {note && (
+                    <td id={noteId} className={err ? 'prop-error' : busy ? 'warn-text' : 'note-text'}>
+                      {note}
+                    </td>
+                  )}
                 </tr>
               )
             })}
