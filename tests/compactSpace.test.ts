@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { COMPACT_HEADROOM, compactSpaceError, driveOf } from '../src/main/disks'
+import { COPY_HEADROOM, spaceError, driveOf } from '../src/main/disks'
+
+const compactSpaceError = (size: number, free: number, drive: string) => spaceError('Compacting', size, free, drive)
 
 const GB = 1024 ** 3
 
 describe('compact free space check', () => {
   it('lets a compact through when the copy and the headroom fit', () => {
-    expect(compactSpaceError(20 * GB, 20 * GB + COMPACT_HEADROOM, 'D:')).toBeNull()
+    expect(compactSpaceError(20 * GB, 20 * GB + COPY_HEADROOM, 'D:')).toBeNull()
     expect(compactSpaceError(20 * GB, 500 * GB, 'D:')).toBeNull()
   })
 
@@ -24,7 +26,7 @@ describe('compact free space check', () => {
   })
 
   it('does not print 10.0 GB for a size just under 10', () => {
-    expect(compactSpaceError(9.97 * GB - COMPACT_HEADROOM, 0, 'D:')).toMatch(/about 10 GB free/)
+    expect(compactSpaceError(9.97 * GB - COPY_HEADROOM, 0, 'D:')).toMatch(/about 10 GB free/)
   })
 
   it('names the drive of a path', () => {

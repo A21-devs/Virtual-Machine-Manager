@@ -206,19 +206,19 @@ function gbText(n: number): string {
   return `${tenths < 10 ? tenths.toFixed(1) : Math.round(tenths)} GB`
 }
 
-/** Left free on top of the copy, so a compact never runs the drive (maybe C:) down to nothing. */
-export const COMPACT_HEADROOM = 512 * 1024 ** 2
+/** Left free on top of a copy, so a compact or clone never runs the drive (maybe C:) down to nothing. */
+export const COPY_HEADROOM = 512 * 1024 ** 2
 
 /**
- * The reason a compact can't fit, or null. The new copy holds at most what the disk file
- * holds now plus a little qcow2 metadata, so `size` is the disk's actual size and the check
- * adds COMPACT_HEADROOM. A leftover temp file from a compact that was cut off is overwritten,
- * so the caller counts its size as free.
+ * The reason a disk copy can't fit, or null. `doing` starts the message ("Compacting").
+ * A qemu-img convert copy holds at most what the source holds now plus a little qcow2
+ * metadata, so `size` is the source's actual size and the check adds COPY_HEADROOM. A
+ * leftover from a copy that was cut off is overwritten, so the caller counts its size as free.
  */
-export function compactSpaceError(size: number, free: number, drive: string): string | null {
-  const need = size + COMPACT_HEADROOM
+export function spaceError(doing: string, size: number, free: number, drive: string, tip = 'Free up some space and try again.'): string | null {
+  const need = size + COPY_HEADROOM
   if (free >= need) return null
-  return `Compacting needs about ${gbText(need)} free on ${drive}, there's ${gbText(free)}. Free up some space and try again.`
+  return `${doing} needs about ${gbText(need)} free on ${drive}, there's ${gbText(free)}. ${tip}`
 }
 
 /** Free bytes on the drive that holds `path`, or null if Windows won't say (then we just try). */
@@ -239,8 +239,18 @@ function sizeOrZero(path: string): number {
   }
 }
 
+type FreeAt = (path: string) => number | null
+
+/** Throws when the drive `target` goes on can't hold `size` bytes. `target` itself counts as free. */
+function needRoom(doing: string, size: number, target: string, freeAt: FreeAt, tip?: string): void {
+  const free = freeAt(target)
+  if (free === null) return
+  const err = spaceError(doing, size, free + sizeOrZero(target), driveOf(target), tip)
+  if (err) throw new Error(err)
+}
+
 /** Rewrites the disk into a fresh file, which gives back the space the guest has freed. */
-export async function compactDisk(runner: VmRunner, cfg: VmConfig, freeAt: (path: string) => number | null = freeBytesAt): Promise<{ before: number; after: number }> {
+export async function compactDisk(runner: VmRunner, cfg: VmConfig, freeAt: FreeAt = freeBytesAt): Promise<{ before: number; after: number }> {
   needOff(runner, cfg, 'compact its disk')
   if (!existsSync(cfg.diskPath)) throw new Error('This VM has no disk file yet')
   const img = runner.img()
@@ -249,11 +259,7 @@ export async function compactDisk(runner: VmRunner, cfg: VmConfig, freeAt: (path
   if (info.snapshots.length > 0) throw new Error(`Compacting would throw away this VM's ${snapshotWord(info.snapshots)}. Delete them first if you really want to.`)
   if (info.backingFile) throw new Error('This disk is a linked clone. Compacting it would copy the whole base disk into it.')
   const tmp = `${cfg.diskPath}${COMPACT_SUFFIX}`
-  const free = freeAt(cfg.diskPath)
-  if (free !== null) {
-    const tooFull = compactSpaceError(info.actualBytes, free + sizeOrZero(tmp), driveOf(cfg.diskPath))
-    if (tooFull) throw new Error(tooFull)
-  }
+  needRoom('Compacting', info.actualBytes, tmp, freeAt)
   try {
     // convert overwrites a leftover from a compact that was cut off
     await img.convert(cfg.diskPath, tmp)
@@ -296,7 +302,8 @@ export async function cloneVm(
   newName: string,
   linked: boolean,
   library: VmConfig[],
-  save: (copy: VmConfig) => VmConfig = (c) => c
+  save: (copy: VmConfig) => VmConfig = (c) => c,
+  freeAt: FreeAt = freeBytesAt
 ): Promise<VmConfig> {
   const name = newName.trim()
   const err = validateVmName(name)
@@ -314,6 +321,12 @@ export async function cloneVm(
     // written under a name no VM can use, so a copy the app is killed in the middle of is
     // recognisable as ours and cleaned up at the next start instead of looking like a real disk
     const part = `${target}${CLONE_SUFFIX}`
+    // the copy is flattened, so a full clone of a linked clone also holds its base's data
+    const info = await img.info(cfg.diskPath)
+    const base = info.backingFile ? await img.info(resolve(dirname(cfg.diskPath), info.backingFile)).then((b) => b.actualBytes, () => 0) : 0
+    // a linked clone refuses a disk with snapshots and points back here, so only offer it when it works
+    const tip = info.snapshots.length > 0 ? undefined : 'Free up some space, or make a linked clone, which takes almost none.'
+    needRoom('A full clone', info.actualBytes + base, part, freeAt, tip)
     try {
       // convert overwrites a leftover from a clone that was cut off
       await img.convert(cfg.diskPath, part)
