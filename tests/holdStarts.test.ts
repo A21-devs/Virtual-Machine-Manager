@@ -106,3 +106,38 @@ describe('VmRunner.holdStarts', () => {
     })
   })
 })
+
+describe('VmRunner.diskHolds', () => {
+  const root = mkdtempSync(join(tmpdir(), 'vmm-diskholds-'))
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+  const runner = new VmRunner(dataPaths(root), () => null)
+
+  it('lists VMs held for their disk with the reason, and leaves out the quit hold', () => {
+    runner.holdStarts('a', true)
+    runner.holdStarts('b', true, 'disk not back')
+    runner.holdStarts('b', true)
+    expect(runner.diskHolds()).toEqual({ b: 'disk not back' })
+    runner.holdStarts('a', false)
+    runner.holdStarts('b', false)
+    expect(runner.diskHolds()).toEqual({ b: 'disk not back' })
+    runner.holdStarts('b', false, 'disk not back')
+    expect(runner.diskHolds()).toEqual({})
+  })
+
+  it('follows a rename', () => {
+    runner.holdStarts('old', true, 'disk not back')
+    runner.renameHolds('old', 'new')
+    expect(runner.diskHolds()).toEqual({ new: 'disk not back' })
+    runner.holdStarts('new', false, 'disk not back')
+  })
+
+  it('says when the holds change', () => {
+    const changed = vi.fn()
+    runner.on('holds', changed)
+    runner.holdStarts('c', true, 'disk not back')
+    runner.renameHolds('c', 'd')
+    runner.holdStarts('d', false, 'disk not back')
+    expect(changed).toHaveBeenCalledTimes(3)
+    runner.off('holds', changed)
+  })
+})

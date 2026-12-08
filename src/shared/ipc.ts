@@ -158,6 +158,8 @@ export interface VmmApi {
   states(): Promise<VmRuntimeState[]>
   /** VMs with a profile operation or disk work running, and for a launch or delete which profile */
   vmWork(): Promise<VmWorkState>
+  /** VMs that can't be powered on because their disk isn't back in place, with the reason */
+  diskHolds(): Promise<Record<string, string>>
   saveState(name: string): Promise<SaveStateResult>
   hasSaveState(name: string): Promise<boolean>
   discardSaveState(name: string): Promise<void>
@@ -207,6 +209,8 @@ export interface VmmApi {
   onCrash(cb: (c: { name: string; message: string }) => void): () => void
   /** a VM started (work) or finished (null) a profile operation or disk work */
   onVmWork(cb: (w: { name: string; work: VmWork | null; tag?: string }) => void): () => void
+  /** the VMs held by diskHolds() changed, with the new list */
+  onDiskHolds(cb: (holds: Record<string, string>) => void): () => void
   /** every 2 s while VMs run: CPU and memory of each running VM, by name */
   onUsage(cb: (u: Record<string, VmUsage>) => void): () => void
   /** something in host() changed, for now the list of ISOs */

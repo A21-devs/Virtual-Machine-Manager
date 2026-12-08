@@ -31,6 +31,7 @@ const api: VmmApi = {
   power: (name, action) => ipcRenderer.invoke('power', name, action),
   states: () => ipcRenderer.invoke('states'),
   vmWork: () => ipcRenderer.invoke('vmWork'),
+  diskHolds: () => ipcRenderer.invoke('diskHolds'),
   saveState: (name) => ipcRenderer.invoke('saveState', name),
   hasSaveState: (name) => ipcRenderer.invoke('hasSaveState', name),
   discardSaveState: (name) => ipcRenderer.invoke('discardSaveState', name),
@@ -52,6 +53,7 @@ const api: VmmApi = {
   onState: (cb) => listen('vm:state', cb),
   onCrash: (cb) => listen('vm:crash', cb),
   onVmWork: (cb) => listen('vm:work', cb),
+  onDiskHolds: (cb) => listen('vm:holds', cb),
   onUsage: (cb) => listen('vm:usage', cb),
   onHostChanged: (cb) => listen('host:changed', () => cb())
 }
