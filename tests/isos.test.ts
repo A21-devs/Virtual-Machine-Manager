@@ -228,7 +228,7 @@ describe('importIso free space check', () => {
     // hold the first copy before it writes anything. A real one can't be timed: Windows'
     // CopyFile sizes the target up front, and then the drive's free space already counts it
     const real = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).copyFile
-    let release = () => undefined as void
+    let release: () => void = () => {}
     vi.mocked(copyFile).mockImplementationOnce((from, to) => new Promise<void>((resolve, reject) => (release = () => void real(from, to).then(resolve, reject))))
     const first = importIso(big, isos, 'copy', () => null)
     try {
