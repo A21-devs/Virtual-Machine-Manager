@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COPY_HEADROOM, spaceError, driveOf } from '../src/main/disks'
+import { COPY_HEADROOM, spaceError, driveOf } from '../src/main/space'
 
 const compactSpaceError = (size: number, free: number, drive: string) => spaceError('Compacting', size, free, drive)
 
