@@ -18,11 +18,13 @@ interface Props {
   saving: boolean
   /** a profile operation runs on this VM (shown as the status). Everything but Force off waits */
   work: string | null
+  /** why this VM can't be powered on: its disk isn't back in place after a failed linked clone */
+  diskHold: string | null
 }
 
 const ICON = 16
 
-export default function Toolbar({ vm, status, busy, onNew, onStart, onPower, onSaveState, onClone, onSettings, saveHint, saving, work }: Props) {
+export default function Toolbar({ vm, status, busy, onNew, onStart, onPower, onSaveState, onClone, onSettings, saveHint, saving, work, diskHold }: Props) {
   const off = status === 'off'
   const live = status === 'running' || status === 'paused'
   // the backend refuses these until the profile operation is done, say why instead
@@ -35,7 +37,7 @@ export default function Toolbar({ vm, status, busy, onNew, onStart, onPower, onS
       </button>
       <span className="tb-sep" />
       {off || !vm ? (
-        <button className="tb-btn run" disabled={!vm || held} onClick={onStart} title={wait ?? 'Power on (Ctrl+Enter)'} aria-keyshortcuts="Control+Enter">
+        <button className="tb-btn run" disabled={!vm || held || diskHold !== null} onClick={onStart} title={wait ?? diskHold ?? 'Power on (Ctrl+Enter)'} aria-keyshortcuts="Control+Enter">
           <Play size={ICON} /> Power on
         </button>
       ) : status === 'paused' ? (
