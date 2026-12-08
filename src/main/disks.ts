@@ -1,9 +1,10 @@
-import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, parse, resolve } from 'node:path'
+import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { validateVmName, type PortForward, type VmConfig } from '@shared/config'
 import type { DataPaths } from './paths'
 import type { ImgSnapshot } from './qemuImg'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
+import { freeBytesAt, needRoom, type FreeAt } from './space'
 
 const GB = 1024 ** 3
 
@@ -193,60 +194,6 @@ export async function resizeDisk(runner: VmRunner, cfg: VmConfig, sizeGB: number
   if (sizeGB * GB === info.virtualBytes) return
   if (info.snapshots.length > 0) throw new Error(`qemu-img can't resize a disk that has snapshots. Delete this VM's ${snapshotWord(info.snapshots)} first.`)
   await img.resize(cfg.diskPath, sizeGB)
-}
-
-/** "D:" for a path on a drive, the \\server\share root for a network path */
-export function driveOf(path: string): string {
-  const root = parse(resolve(path)).root.replace(/[\\/]+$/, '')
-  return root || resolve(path)
-}
-
-function gbText(n: number): string {
-  const tenths = Math.round((n / GB) * 10) / 10
-  return `${tenths < 10 ? tenths.toFixed(1) : Math.round(tenths)} GB`
-}
-
-/** Left free on top of a copy, so a compact or clone never runs the drive (maybe C:) down to nothing. */
-export const COPY_HEADROOM = 512 * 1024 ** 2
-
-/**
- * The reason a disk copy can't fit, or null. `doing` starts the message ("Compacting").
- * A qemu-img convert copy holds at most what the source holds now plus a little qcow2
- * metadata, so `size` is the source's actual size and the check adds COPY_HEADROOM. A
- * leftover from a copy that was cut off is overwritten, so the caller counts its size as free.
- */
-export function spaceError(doing: string, size: number, free: number, drive: string, tip = 'Free up some space and try again.'): string | null {
-  const need = size + COPY_HEADROOM
-  if (free >= need) return null
-  return `${doing} needs about ${gbText(need)} free on ${drive}, there's ${gbText(free)}. ${tip}`
-}
-
-/** Free bytes on the drive that holds `path`, or null if Windows won't say (then we just try). */
-function freeBytesAt(path: string): number | null {
-  try {
-    const s = statfsSync(dirname(path))
-    return s.bavail * s.bsize
-  } catch {
-    return null
-  }
-}
-
-function sizeOrZero(path: string): number {
-  try {
-    return statSync(path).size
-  } catch {
-    return 0
-  }
-}
-
-type FreeAt = (path: string) => number | null
-
-/** Throws when the drive `target` goes on can't hold `size` bytes. `target` itself counts as free. */
-function needRoom(doing: string, size: number, target: string, freeAt: FreeAt, tip?: string): void {
-  const free = freeAt(target)
-  if (free === null) return
-  const err = spaceError(doing, size, free + sizeOrZero(target), driveOf(target), tip)
-  if (err) throw new Error(err)
 }
 
 /** Rewrites the disk into a fresh file, which gives back the space the guest has freed. */

@@ -156,8 +156,10 @@ export default function App() {
   const importIso = (path: string, mode: 'copy' | 'reference') => {
     setDroppedIso(null)
     guard(async () => {
-      if (mode === 'copy') toasts.push('info', `Copying ${fileName(path)}`, 'Big ISOs take a minute.')
-      const final = await window.vmm.importIso(path, mode)
+      // only once a copy is really under way: a refused copy (no room) or an ISO that's
+      // already in the folder comes back at once, and shouldn't look like it started copying
+      const slow = mode === 'copy' ? setTimeout(() => toasts.push('info', `Copying ${fileName(path)}`, 'Big ISOs take a minute.'), 400) : undefined
+      const final = await window.vmm.importIso(path, mode).finally(() => clearTimeout(slow))
       setHost(await window.vmm.host())
       // the wizard starts with this ISO picked and the type guessed from its file name
       openWizard(final)

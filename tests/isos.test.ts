@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig } from '@shared/config'
 import { COPY_SUFFIX, importIso, listIsos, removeUnfinishedCopies, watchFolder } from '../src/main/isos'
+import { COPY_HEADROOM } from '../src/main/space'
 
 let dir: string
 beforeEach(() => {
@@ -164,6 +165,68 @@ describe('importIso while a copy is running', () => {
     expect(a).toBe(join(isos, 'win.iso'))
     expect(b).toBe(join(isos, 'win (2).iso'))
     expect(readFileSync(b, 'utf8')).toBe('small')
+  })
+})
+
+describe('importIso free space check', () => {
+  let src: string
+  let isos: string
+  beforeEach(() => {
+    src = join(dir, 'Downloads')
+    isos = join(dir, 'ISOs')
+    mkdirSync(src)
+    mkdirSync(isos)
+  })
+  const MB = 1024 ** 2
+
+  it('refuses a copy that does not fit, before writing anything', async () => {
+    const file = join(src, 'debian.iso')
+    writeFileSync(file, Buffer.alloc(MB))
+    await expect(importIso(file, isos, 'copy', () => 100 * MB)).rejects.toThrow(/^Copying debian\.iso needs about 0\.5 GB free on .+, there's 0\.1 GB\. Free up some space, or use the ISO where it is\.$/)
+    expect(readdirSync(isos)).toEqual([])
+  })
+
+  it('copies when the ISO and the headroom fit', async () => {
+    const file = join(src, 'debian.iso')
+    writeFileSync(file, Buffer.alloc(MB))
+    expect(await importIso(file, isos, 'copy', () => MB + COPY_HEADROOM)).toBe(join(isos, 'debian.iso'))
+  })
+
+  it('just tries when the free space is unknown', async () => {
+    const file = join(src, 'debian.iso')
+    writeFileSync(file, 'abc')
+    expect(await importIso(file, isos, 'copy', () => null)).toBe(join(isos, 'debian.iso'))
+  })
+
+  it('does not check when nothing gets copied', async () => {
+    const file = join(src, 'debian.iso')
+    writeFileSync(file, 'abc')
+    expect(await importIso(file, isos, 'reference', () => 0)).toBe(file)
+    writeFileSync(join(isos, 'debian.iso'), 'abc')
+    expect(await importIso(file, isos, 'copy', () => 0)).toBe(join(isos, 'debian.iso'))
+  })
+
+  it('counts a leftover unfinished copy with the same name as free', async () => {
+    const file = join(src, 'debian.iso')
+    writeFileSync(file, Buffer.alloc(MB))
+    writeFileSync(join(isos, `debian.iso${COPY_SUFFIX}`), Buffer.alloc(MB))
+    expect(await importIso(file, isos, 'copy', () => COPY_HEADROOM)).toBe(join(isos, 'debian.iso'))
+  })
+
+  it('does not count space another running copy still needs', async () => {
+    const big = join(src, 'win.iso')
+    const small = join(src, 'debian.iso')
+    writeFileSync(big, Buffer.alloc(64 * MB, 1))
+    writeFileSync(small, Buffer.alloc(MB))
+    const first = importIso(big, isos, 'copy', () => null)
+    try {
+      // just enough for the small one on its own
+      const second = importIso(small, isos, 'copy', () => MB + COPY_HEADROOM)
+      await expect(second).rejects.toThrow(/Another ISO is still being copied there/)
+    } finally {
+      await first
+    }
+    expect(readdirSync(isos)).toEqual(['win.iso'])
   })
 })
 

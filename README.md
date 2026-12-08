@@ -44,7 +44,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 - **Clones:** copy a powered-off VM from the toolbar. A linked clone is ready in seconds and shares the original disk as a read-only base, a full clone is an independent copy and checks first that the drive has room for it ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Linked-clones))
 - **Disk tools:** see how much space a VM's disk really takes, grow it, or compact it to get back space the guest has freed. Compact checks first that the drive has room for the copy ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Disk-tools))
 - Hardware can't be changed while a VM is running, and unsaved edits block Power on so nothing runs with half-applied settings
-- **ISOs:** new files in the ISOs folder show up right away, and you can drop an `.iso` anywhere on the window to open the wizard with it (copied into the ISOs folder, or used where it is)
+- **ISOs:** new files in the ISOs folder show up right away, and you can drop an `.iso` anywhere on the window to open the wizard with it (copied into the ISOs folder, or used where it is). A copy checks first that the drive has room
 - Log tab with each VM's QEMU output, for when a guest won't boot
 - **Keyboard shortcuts:** Ctrl+N new VM, Ctrl+Enter power on or resume, Ctrl+S save hardware changes, Ctrl+F filter the library, Up/Down to move through it from there, Delete to remove a VM (with a confirm)
 - **Settings:** move the data folder (VMs, disks, ISOs, logs) to another drive, or point the app at a QEMU install somewhere else. A QEMU path is checked before it's saved ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Settings))
