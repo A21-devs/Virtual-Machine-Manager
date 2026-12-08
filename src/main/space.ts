@@ -58,3 +58,31 @@ export function needRoom(doing: string, size: number, target: string, freeAt: Fr
   const err = spaceError(doing, size, free + sizeOrZero(target), driveOf(target), tip)
   if (err) throw new Error(err)
 }
+
+/**
+ * Share of the VM's RAM a save of the running session should find free. A save grows the disk
+ * file by up to the RAM size: savevm writes every non-zero page into it, and a hibernating guest
+ * writes its image into swap clusters the qcow2 may not have allocated yet. Both are usually
+ * smaller than the RAM (Linux sizes its hibernation image at 2/5 of RAM by default, and zero
+ * pages are skipped), so asking for all of it would refuse saves that fit.
+ */
+export const SAVE_RAM_SHARE = 0.5
+
+/**
+ * The reason a save of the running session can't fit on the drive with the VM's disk, or null.
+ * Checked before the save starts: a disk that runs out of room partway leaves a save that can't
+ * be resumed, and on WHPX the guest has already shut itself down by then.
+ */
+export function saveSpaceError(ramMB: number, free: number, drive: string): string | null {
+  const ram = ramMB * 1024 ** 2
+  const tip = `The saved state can take up to the VM's memory (${gbText(ram)}). Free up some space and try again.`
+  return spaceError('Saving the running session', ram * SAVE_RAM_SHARE, free, drive, tip)
+}
+
+/** Throws when the drive with `cfg`'s disk can't take a save of its running session. */
+export function needSaveRoom(cfg: { diskPath: string; ramMB: number }, freeAt: FreeAt = freeBytesAt): void {
+  const free = freeAt(cfg.diskPath)
+  if (free === null) return
+  const err = saveSpaceError(cfg.ramMB, free, driveOf(cfg.diskPath))
+  if (err) throw new Error(err)
+}
