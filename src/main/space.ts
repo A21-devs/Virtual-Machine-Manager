@@ -41,7 +41,7 @@ export function freeBytesAt(path: string): number | null {
   }
 }
 
-function sizeOrZero(path: string): number {
+export function sizeOrZero(path: string): number {
   try {
     return statSync(path).size
   } catch {

@@ -2,12 +2,14 @@ import { existsSync, readdirSync, rmSync, statSync, watch } from 'node:fs'
 import { copyFile, rename, rm } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { VmConfig } from '@shared/config'
+import { driveOf, freeBytesAt, sizeOrZero, spaceError, type FreeAt } from './space'
 
 /**
  * Adds an ISO the user dropped on the window. reference: use it where it is.
  * copy: copy it into the ISOs folder. Returns the path the VM should use.
+ * A copy that can't fit on the ISOs folder's drive is refused before it starts.
  */
-export async function importIso(src: string, isosDir: string, mode: 'copy' | 'reference'): Promise<string> {
+export async function importIso(src: string, isosDir: string, mode: 'copy' | 'reference', freeAt: FreeAt = freeBytesAt): Promise<string> {
   if (typeof src !== 'string' || !/\.iso$/i.test(src)) throw new Error('Only .iso files can be added')
   let size: number
   try {
@@ -36,10 +38,30 @@ export async function importIso(src: string, isosDir: string, mode: 'copy' | 're
     }
     target = join(isosDir, `${stem} (${i}).iso`)
   }
+  checkRoom(src, size, target, freeAt)
   const key = target.toLowerCase()
   const done = copyInto(src, target).finally(() => copying.delete(key))
-  copying.set(key, { src, done })
+  copying.set(key, { src, size, done })
   return done
+}
+
+/**
+ * Throws when the drive can't take the copy. Copies already running to the same drive still
+ * need what they haven't written yet, so that doesn't count as free. A leftover .vmm-copy at
+ * the same name is overwritten, so it does.
+ */
+function checkRoom(src: string, size: number, target: string, freeAt: FreeAt): void {
+  const part = `${target}${COPY_SUFFIX}`
+  const free = freeAt(part)
+  if (free === null) return
+  const drive = driveOf(target)
+  let pending = 0
+  for (const [key, c] of copying) {
+    if (driveOf(key).toLowerCase() === drive.toLowerCase()) pending += Math.max(0, c.size - sizeOrZero(`${key}${COPY_SUFFIX}`))
+  }
+  const tip = pending > 0 ? 'Another ISO is still being copied there. Wait for it, free up some space, or use this ISO where it is.' : 'Free up some space, or use the ISO where it is.'
+  const err = spaceError(`Copying ${basename(src)}`, size, Math.max(0, free + sizeOrZero(part) - pending), drive, tip)
+  if (err) throw new Error(err)
 }
 
 /**
@@ -49,7 +71,7 @@ export async function importIso(src: string, isosDir: string, mode: 'copy' | 're
 export const COPY_SUFFIX = '.vmm-copy'
 
 /** copies running right now, by lowercased target path */
-const copying = new Map<string, { src: string; done: Promise<string> }>()
+const copying = new Map<string, { src: string; size: number; done: Promise<string> }>()
 
 async function copyInto(src: string, target: string): Promise<string> {
   // copy under a name the ISO list ignores, so a half-copied file never shows up as bootable
