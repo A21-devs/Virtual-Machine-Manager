@@ -17,6 +17,8 @@ interface Props {
   host: HostInfo | null
   /** CPU and memory samples of this VM, oldest first, empty while it's off */
   usage: VmUsage[]
+  /** why this VM can't be powered on: its disk isn't back in place after a failed linked clone */
+  diskHold: string | null
   onSave: (cfg: VmConfig, previousName?: string) => void
   onDelete: (name: string) => void
   /** a profile operation or disk work running on this VM, shown instead of the status */
@@ -104,7 +106,7 @@ export default function VmDetail(props: Props) {
       </nav>
 
       <div className="tab-body">
-        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} />}
+        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} />}
         {tab === 'hardware' && (
           <Hardware
             form={form}
@@ -133,7 +135,7 @@ export default function VmDetail(props: Props) {
   )
 }
 
-function Summary({ vm, status, host, usage }: { vm: VmConfig; status: VmStatus; host: HostInfo | null; usage: VmUsage[] }) {
+function Summary({ vm, status, host, usage, diskHold }: { vm: VmConfig; status: VmStatus; host: HostInfo | null; usage: VmUsage[]; diskHold: string | null }) {
   const [hasSave, setHasSave] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [discardError, setDiscardError] = useState<string | null>(null)
@@ -199,6 +201,8 @@ function Summary({ vm, status, host, usage }: { vm: VmConfig; status: VmStatus; 
       </span>
     ])
   }
+  // first, it's the one thing about this VM that needs doing before anything else
+  if (diskHold) rows.unshift(['Power on', <span className="warn-text">Not possible until its disk is back in place. {diskHold}</span>])
   return (
     <div className="summary">
       <div className="summary-left">

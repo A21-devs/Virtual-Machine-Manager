@@ -61,6 +61,7 @@ export function registerIpc(ctx: IpcContext): Backend {
 
   runner.on('state', (s) => send('vm:state', s))
   runner.on('crash', (c) => send('vm:crash', c))
+  runner.on('holds', () => send('vm:holds', runner.diskHolds()))
 
   // a copy the app was closed in the middle of. Nothing copies yet, the single instance lock
   // keeps a second copy of the app from doing it either
@@ -337,6 +338,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   ipcMain.handle('states', () => runner.allStates())
   const vmWork = (): Record<string, VmWork> => ({ ...profiles.work(), ...Object.fromEntries(diskWork) })
   ipcMain.handle('vmWork', (): VmWorkState => ({ work: vmWork(), tags: profiles.workTags() }))
+  ipcMain.handle('diskHolds', () => runner.diskHolds())
 
   // the Summary tab's live screen
   ipcMain.handle('preview', async (_e, name: string): Promise<string | null> => {

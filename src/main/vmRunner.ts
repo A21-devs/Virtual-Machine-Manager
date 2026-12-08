@@ -385,9 +385,11 @@ export class VmRunner extends EventEmitter {
     if (hold) reasons.push(reason)
     if (reasons.length) {
       this.held.set(name, reasons)
+      this.emit('holds')
       return
     }
     this.held.delete(name)
+    this.emit('holds')
     // Don't quit: the start the finished work put off happens now
     const cfg = this.afterHold.get(name)
     if (!cfg) return
@@ -410,12 +412,27 @@ export class VmRunner extends EventEmitter {
     return 'started'
   }
 
+  /**
+   * VMs held for something other than the quit flow, so far only a disk a failed linked clone
+   * couldn't put back, with the reason start() would give. The quit flow's hold is left out: it
+   * is only on while the quit question is up. 'holds' is emitted whenever this may have changed.
+   */
+  diskHolds(): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const [name, reasons] of this.held) {
+      const reason = reasons.find((r) => r !== quittingHold(name))
+      if (reason) out[name] = reason
+    }
+    return out
+  }
+
   /** a renamed VM keeps its holds. The quitting reason names the VM, so it follows the new name */
   renameHolds(from: string, to: string): void {
     const reasons = this.held.get(from)
     if (!reasons || from === to) return
     this.held.delete(from)
     this.held.set(to, reasons.map((r) => (r === quittingHold(from) ? quittingHold(to) : r)))
+    this.emit('holds')
     const cfg = this.afterHold.get(from)
     if (cfg) {
       this.afterHold.delete(from)

@@ -20,6 +20,8 @@ export default function App() {
   const [host, setHost] = useState<HostInfo | null>(null)
   const [vms, setVms] = useState<VmConfig[]>([])
   const [states, setStates] = useState<Record<string, VmStatus>>({})
+  // VMs that can't be powered on because their disk isn't back in place, with the reason
+  const [diskHolds, setDiskHolds] = useState<Record<string, string>>({})
   const [usage, setUsage] = useState<Record<string, VmUsage[]>>({})
   const [selected, setSelected] = useState<string | null>(null)
   // the new VM wizard. key makes a second dropped ISO start it over instead of keeping the old choices
@@ -68,6 +70,18 @@ export default function App() {
       setVmWork(({ [name]: _done, ...rest }) => (work ? { ...rest, [name]: work } : rest))
       setWorkTags(({ [name]: _done, ...rest }) => (work && tag ? { ...rest, [name]: tag } : rest))
     })
+    // an event is newer than the first answer, so once one came the answer is dropped
+    let holdsEvent = false
+    window.vmm.diskHolds().then(
+      (h) => {
+        if (!holdsEvent) setDiskHolds(h)
+      },
+      () => undefined
+    )
+    const offHolds = window.vmm.onDiskHolds((h) => {
+      holdsEvent = true
+      setDiskHolds(h)
+    })
     const offCrash = window.vmm.onCrash((c) => toasts.push('error', `${c.name} failed to start`, c.message))
     // an ISO was added to or removed from the ISOs folder
     const offUsage = window.vmm.onUsage((u) =>
@@ -101,6 +115,7 @@ export default function App() {
       offState()
       offWork()
       offCrash()
+      offHolds()
       offHost()
       offUsage()
     }
@@ -319,6 +334,7 @@ export default function App() {
         vm={current}
         status={status}
         busy={busy}
+        diskHold={current ? diskHolds[current.name] ?? null : null}
         onNew={onNew}
         onStart={onStart}
         onPower={onPower}
@@ -350,6 +366,7 @@ export default function App() {
             workTag={current ? workTags[current.name] ?? null : null}
             host={host}
             usage={usage[current.name] ?? []}
+            diskHold={diskHolds[current.name] ?? null}
             onSave={onSave}
             onDelete={onDelete}
             onDirtyChange={setUnsaved}

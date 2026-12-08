@@ -63,6 +63,10 @@ export function installMockApi(): void {
   let settings: AppSettings = { dataRoot: startRoot, qemuPath: '', closeBehavior: 'ask' }
   const looksLikeQemu = (p: string) => /qemu-system-x86_64\.exe$/i.test(p)
 
+  // ?held=<VM name> shows that VM as held because its disk isn't back, like after a failed linked clone
+  const heldVm = new URLSearchParams(location.search).get('held')
+  const holds: Record<string, string> = heldVm ? { [heldVm]: `${heldVm}'s disk is still at C:\\Users\\you\\VMs\\disks\\${heldVm}.base-mock.qcow2. Restart the app and it moves it back.` } : {}
+
   const api: VmmApi = {
     host: async () => ({
       appVersion: '0.0.0-dev',
@@ -92,6 +96,7 @@ export function installMockApi(): void {
     startupNotes: async () => [],
     start: async (name, opts) => {
       notBusy(name)
+      if (holds[name]) throw new Error(holds[name])
       const resumed = Boolean(opts?.resume && saved.delete(name))
       emit({ name, status: 'starting', pid: 1234, startedAt: Date.now() })
       later(900, () => emit({ name, status: 'running', pid: 1234, startedAt: Date.now() }))
@@ -106,6 +111,7 @@ export function installMockApi(): void {
       if (action === 'kill' || action === 'shutdown') later(400, () => emit({ name, status: 'off', pid: null, startedAt: null }))
     },
     states: async () => Object.values(states),
+    diskHolds: async () => ({ ...holds }),
     vmWork: async () => ({ work: Object.fromEntries(busy), tags: Object.fromEntries(tags) }),
     saveState: async (name) => {
       notBusy(name)
@@ -238,6 +244,7 @@ export function installMockApi(): void {
       return () => stateListeners.delete(cb)
     },
     onCrash: () => () => undefined,
+    onDiskHolds: () => () => undefined,
     onVmWork: (cb) => {
       workListeners.add(cb)
       return () => workListeners.delete(cb)
