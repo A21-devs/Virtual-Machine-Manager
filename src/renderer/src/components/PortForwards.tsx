@@ -9,7 +9,14 @@ interface Props {
   /** off while the VM runs, its own QEMU holds these ports then and every row would say "in use" */
   checkPorts: boolean
   /** every other VM in the library, to point out host ports they are set up to use too */
-  others: { name: string; forwards: PortForward[] }[]
+  others: OtherVm[]
+}
+
+/** another VM in the library. running: its QEMU is up (also paused), so it holds its forwarded ports */
+export interface OtherVm {
+  name: string
+  forwards: PortForward[]
+  running?: boolean
 }
 
 const PRESETS: { label: string; f: PortForward }[] = [
@@ -37,6 +44,16 @@ export function sharedText(f: PortForward, others: Props['others']): string | nu
   if (names.length === 1) return `${names[0]} also uses ${port}`
   if (names.length === 2) return `${names[0]} and ${names[1]} also use ${port}`
   return `${names[0]} and ${names.length - 1} other VMs also use ${port}`
+}
+
+/**
+ * "Kali is running and has this port" when a running VM forwards the same host port, or null.
+ * For a row whose port is in use: that VM is almost always what holds it, and it's the same
+ * VM Power on names when it refuses.
+ */
+export function holderText(f: PortForward, others: Props['others']): string | null {
+  const holder = others.find((o) => o.running && o.forwards.some((g) => g.proto === f.proto && g.hostPort === f.hostPort))
+  return holder ? `${holder.name} is running and has this port` : null
 }
 
 /** How many ports a new row asks the PC about before it settles for one no VM uses. */
@@ -81,6 +98,9 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
   const [taken, setTaken] = useState<Record<string, PortState>>({})
   const idBase = useId()
 
+  // another VM starting or stopping frees or takes ports, so the rows are checked again then
+  const runningOthers = JSON.stringify(others.filter((o) => o.running).map((o) => o.name))
+
   // warn about host ports something else on this PC already has bound
   useEffect(() => {
     if (!checkPorts) {
@@ -95,7 +115,7 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
     return () => {
       live = false
     }
-  }, [forwards, checkPorts])
+  }, [forwards, checkPorts, runningOthers])
 
   // asking the PC about ports takes a moment. Rows typed meanwhile must not be lost, so the new
   // row is added to the list as it is when the answer comes, and a second click waits its turn
@@ -148,7 +168,7 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
             {forwards.map((f, i) => {
               const err = forwardError(forwards, i)
               const state = taken[`${f.proto}:${f.hostPort}`]
-              const busy = !err && state !== undefined && state !== 'free' ? takenText[state] : null
+              const busy = err || state === undefined || state === 'free' ? null : (state === 'in-use' && holderText(f, others)) || takenText[state]
               // taken on the PC says more than "set up on another VM", that VM may be the one holding it
               const shared = !err && !busy ? sharedText(f, others) : null
               const note = err ?? busy ?? shared

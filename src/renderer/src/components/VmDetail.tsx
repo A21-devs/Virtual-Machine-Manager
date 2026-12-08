@@ -5,7 +5,7 @@ import OsMark from './OsMark'
 import Hardware from './Hardware'
 import LogView from './LogView'
 import Preview from './Preview'
-import { forwardError } from './PortForwards'
+import { forwardError, type OtherVm } from './PortForwards'
 import Profiles from './Profiles'
 import Sparkline from './Sparkline'
 import type { PushToast } from './Toasts'
@@ -25,7 +25,7 @@ interface Props {
   workTag: string | null
   onDirtyChange: (dirty: boolean) => void
   /** every other VM, Hardware points out host ports they forward too */
-  others: VmConfig[]
+  others: OtherVm[]
   toast: PushToast
   onNeedsSetup: (reason: string) => void
   /** Grow disk saved a new size, reload the library */
