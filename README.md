@@ -32,7 +32,7 @@ I wanted something that feels like VMware Workstation but is free and fully mine
 - **Quitting mid-work:** a profile save or a clone, compact or disk grow isn't cut off without asking. Quit can wait for it to finish, then quits. If the app is stopped anyway, the next start deletes half-written copies and sorts out an unfinished linked clone so the original VM keeps its disk, and tells you which copy wasn't made
 
 **Save your place**
-- **Save state:** close a VM and pick up where you left off next time you power it on. With WHPX the guest hibernates itself (one-time setup in the guest); without it, QEMU writes RAM and disk into the qcow2 ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Save-state-and-profiles))
+- **Save state:** close a VM and pick up where you left off next time you power it on. With WHPX the guest hibernates itself (one-time setup in the guest); without it, QEMU writes RAM and disk into the qcow2. It checks first that the drive has room for the save ([wiki](https://github.com/A21-devs/Virtual-Machine-Manager/wiki/Save-state-and-profiles))
 - **Profiles:** save named points in time for a VM ("tools set up", "clean install") with a screenshot and a note, then **Launch** any of them later to go straight back to that moment
 - A profile keeps everything that was open in the guest. It's taken while the VM runs, and works for Debian/Ubuntu-based Linux guests today
 - A profile of a VM that's off keeps just the disk. It works with any guest and launches with a fresh boot from that point

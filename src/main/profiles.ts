@@ -5,6 +5,7 @@ import type { Profile, ProfileWork } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import { agentHibernate } from './agent'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
+import { freeBytesAt, needSaveRoom, type FreeAt } from './space'
 
 interface Meta {
   label: string
@@ -44,7 +45,8 @@ export class Profiles {
     private readonly paths: DataPaths,
     private readonly runner: VmRunner,
     /** told when a VM starts or finishes a profile operation, so the toolbar can show it */
-    private readonly onWork: (vm: string, work: ProfileWork | null, tag?: string) => void = () => undefined
+    private readonly onWork: (vm: string, work: ProfileWork | null, tag?: string) => void = () => undefined,
+    private readonly freeAt: FreeAt = freeBytesAt
   ) {}
 
   private dir(vm: string): string {
@@ -141,6 +143,8 @@ export class Profiles {
       if (status === 'starting') throw new Error(`${cfg.name} is still starting. Try again once it is up.`)
       // a stopped guest can't answer the agent, and that would look like the agent is missing
       if (status !== 'running') throw new Error('Resume the VM first, a paused guest cannot save itself')
+      // before the guest is asked to hibernate, a refusal afterwards would leave it off
+      needSaveRoom(cfg, this.freeAt)
       return this.takeSession(cfg, clean, note.trim())
     })
   }

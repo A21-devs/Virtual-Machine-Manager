@@ -12,6 +12,7 @@ import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos
 import { detectAccel, findQemu, qemuVersion, type DataPaths } from './paths'
 import { portState } from './ports'
 import { Profiles } from './profiles'
+import { needSaveRoom } from './space'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from './settings'
 import { deleteConfig, deleteLog, freeDiskPath, listConfigs, logFile, moveLog, saveConfig } from './store'
 import { UsageSampler } from './usage'
@@ -276,6 +277,8 @@ export function registerIpc(ctx: IpcContext): Backend {
     notBusy(name)
     const accel = runner.accelOf(name)
     if (!accel) throw new Error(`${name} is not running`)
+    // savevm writes the RAM into the disk file, hibernating fills the guest's swap in it
+    needSaveRoom(byName(name))
     if (accel === 'tcg') {
       await runner.saveAndQuit(name)
       return { method: 'savevm' }
