@@ -13,13 +13,14 @@ import type { ExitKind, VmRunner } from '../src/main/vmRunner'
 vi.mock('../src/main/agent', () => ({ agentHibernate: vi.fn(async () => undefined) }))
 
 let root = ''
-const cfg4GB = 4096 * 1024 ** 2
+// set in the config, so the free space tests don't depend on defaultConfig's RAM
+const RAM_MB = 4096
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
 function setup(how: ExitKind | 'timeout', free: number | null = null) {
   root = mkdtempSync(join(tmpdir(), 'vmm-prof-save-'))
   const paths = dataPaths(root)
-  const cfg = defaultConfig('save vm', paths.disks)
+  const cfg = { ...defaultConfig('save vm', paths.disks), ramMB: RAM_MB }
   writeFileSync(cfg.diskPath, '')
   const snapshotCreate = vi.fn(async () => undefined)
   const runner = {
@@ -57,7 +58,7 @@ describe('saving a session profile', () => {
   })
 
   it('saves when half the RAM and the headroom fit', async () => {
-    const { cfg, profiles } = setup('guest', cfg4GB / 2 + COPY_HEADROOM)
+    const { cfg, profiles } = setup('guest', (RAM_MB * 1024 ** 2) / 2 + COPY_HEADROOM)
     expect((await profiles.take(cfg, 'work', '')).kind).toBe('session')
   })
 
