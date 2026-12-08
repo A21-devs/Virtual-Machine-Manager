@@ -47,8 +47,9 @@ export async function importIso(src: string, isosDir: string, mode: 'copy' | 're
 
 /**
  * Throws when the drive can't take the copy. Copies already running to the same drive still
- * need what they haven't written yet, so that doesn't count as free. A leftover .vmm-copy at
- * the same name is overwritten, so it does.
+ * need what they haven't written yet, so that doesn't count as free. Windows' CopyFile can size
+ * the target up front, then that's 0 and the drive's free space already counts the whole file.
+ * A leftover .vmm-copy at the same name is overwritten, so it does count as free.
  */
 function checkRoom(src: string, size: number, target: string, freeAt: FreeAt): void {
   const part = `${target}${COPY_SUFFIX}`
