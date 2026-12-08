@@ -1,14 +1,23 @@
 import { useCallback, useState } from 'react'
 
 export type ToastKind = 'ok' | 'error' | 'info'
+/** a button on the toast, for example Show in folder for a message about a file */
+export interface ToastAction {
+  label: string
+  run: () => void
+}
 export interface Toast {
   id: number
   kind: ToastKind
   title: string
   body?: string
+  action?: ToastAction
 }
-/** sticky: stays until clicked even when it isn't an error, for something the user must not miss */
-export type PushToast = (kind: ToastKind, title: string, body?: string, opts?: { sticky?: boolean }) => void
+/**
+ * sticky: stays until clicked even when it isn't an error, for something the user must not miss.
+ * action: a button that runs without closing the toast, so the message stays to be read.
+ */
+export type PushToast = (kind: ToastKind, title: string, body?: string, opts?: { sticky?: boolean; action?: ToastAction }) => void
 
 let nextId = 1
 
@@ -18,7 +27,7 @@ export function useToasts() {
   const push = useCallback<PushToast>(
     (kind, title, body, opts) => {
       const id = nextId++
-      setItems((cur) => [...cur, { id, kind, title, body }])
+      setItems((cur) => [...cur, { id, kind, title, body, action: opts?.action }])
       // errors stay until closed, they usually have something worth reading
       if (kind !== 'error' && !opts?.sticky) setTimeout(() => dismiss(id), 3500)
     },
@@ -34,6 +43,18 @@ export default function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (i
         <div key={t.id} className={`toast ${t.kind}`} onClick={() => dismiss(t.id)}>
           <strong>{t.title}</strong>
           {t.body && <pre>{t.body}</pre>}
+          {t.action && (
+            <button
+              className="btn small toast-action"
+              onClick={(e) => {
+                // a click anywhere else on the toast closes it
+                e.stopPropagation()
+                t.action?.run()
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

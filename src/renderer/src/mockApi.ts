@@ -93,7 +93,11 @@ export function installMockApi(): void {
       vms = vms.filter((v) => v.name !== name)
     },
     autostart: async () => [],
-    startupNotes: async () => [],
+    // with ?held=, also the red note a restart that couldn't move the disk back shows
+    startupNotes: async () =>
+      heldVm
+        ? [{ kind: 'error', title: "A VM's disk isn't back in place", body: holds[heldVm], path: `C:\\Users\\you\\VMs\\disks\\${heldVm}.base-mock.qcow2` }]
+        : [],
     start: async (name, opts) => {
       notBusy(name)
       if (holds[name]) throw new Error(holds[name])

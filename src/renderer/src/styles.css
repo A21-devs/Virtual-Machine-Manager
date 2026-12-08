@@ -262,6 +262,7 @@ fieldset:disabled input, fieldset:disabled select { color: var(--text-3); }
 .toast.error { border-left-color: var(--bad); }
 .toast.info { border-left-color: var(--accent); }
 .toast pre { margin: 6px 0 0; white-space: pre-wrap; font-size: 11.5px; color: var(--text-2); max-height: 140px; overflow: auto; user-select: text; }
+.toast-action { margin-top: 8px; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 

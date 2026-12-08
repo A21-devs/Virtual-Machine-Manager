@@ -108,7 +108,13 @@ export default function App() {
       .startupNotes()
       .then((notes) => {
         // they show while the window is still opening, so they wait to be read
-        for (const n of notes) toasts.push(n.kind, n.title, n.body, { sticky: true })
+        for (const n of notes) {
+          const file = n.path
+          const action = file
+            ? { label: 'Show in folder', run: () => window.vmm.showInFolder(file).catch((e) => toasts.push('error', 'Could not open the folder', errText(e))) }
+            : undefined
+          toasts.push(n.kind, n.title, n.body, { sticky: true, action })
+        }
       })
       .catch(() => undefined) // only notes, the app works without them
     return () => {
