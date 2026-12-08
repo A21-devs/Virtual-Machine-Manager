@@ -219,10 +219,13 @@ describe('importIso free space check', () => {
     writeFileSync(big, Buffer.alloc(64 * MB, 1))
     writeFileSync(small, Buffer.alloc(MB))
     const first = importIso(big, isos, 'copy', () => null)
-    // just enough for the small one on its own
-    const second = importIso(small, isos, 'copy', () => MB + COPY_HEADROOM)
-    await expect(second).rejects.toThrow(/Another ISO is still being copied there/)
-    await first
+    try {
+      // just enough for the small one on its own
+      const second = importIso(small, isos, 'copy', () => MB + COPY_HEADROOM)
+      await expect(second).rejects.toThrow(/Another ISO is still being copied there/)
+    } finally {
+      await first
+    }
     expect(readdirSync(isos)).toEqual(['win.iso'])
   })
 })
