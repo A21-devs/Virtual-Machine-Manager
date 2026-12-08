@@ -1,10 +1,17 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { copyFile } from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig } from '@shared/config'
 import { COPY_SUFFIX, importIso, listIsos, removeUnfinishedCopies, watchFolder } from '../src/main/isos'
 import { COPY_HEADROOM } from '../src/main/space'
+
+// the real copy, unless a test holds one back to look at the state while it runs
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...real, copyFile: vi.fn(real.copyFile) }
+})
 
 let dir: string
 beforeEach(() => {
@@ -216,14 +223,20 @@ describe('importIso free space check', () => {
   it('does not count space another running copy still needs', async () => {
     const big = join(src, 'win.iso')
     const small = join(src, 'debian.iso')
-    writeFileSync(big, Buffer.alloc(64 * MB, 1))
+    writeFileSync(big, Buffer.alloc(8 * MB, 1))
     writeFileSync(small, Buffer.alloc(MB))
+    // hold the first copy before it writes anything. A real one can't be timed: Windows'
+    // CopyFile sizes the target up front, and then the drive's free space already counts it
+    const real = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).copyFile
+    let release: () => void = () => {}
+    vi.mocked(copyFile).mockImplementationOnce((from, to) => new Promise<void>((resolve, reject) => (release = () => void real(from, to).then(resolve, reject))))
     const first = importIso(big, isos, 'copy', () => null)
     try {
       // just enough for the small one on its own
       const second = importIso(small, isos, 'copy', () => MB + COPY_HEADROOM)
       await expect(second).rejects.toThrow(/Another ISO is still being copied there/)
     } finally {
+      release()
       await first
     }
     expect(readdirSync(isos)).toEqual(['win.iso'])

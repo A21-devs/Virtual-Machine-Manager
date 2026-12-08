@@ -94,6 +94,8 @@ export interface StartupNote {
   kind: 'info' | 'error'
   title: string
   body: string
+  /** a file the note asks the user to do something with, offered as Show in folder */
+  path?: string
 }
 
 /**
@@ -202,6 +204,8 @@ export interface VmmApi {
   /** restarts the app. Refused while VMs are running */
   relaunch(): Promise<void>
   openDataFolder(): Promise<void>
+  /** opens Explorer with the file selected. Only files in the data folder or next to a VM's disk */
+  showInFolder(path: string): Promise<void>
   /** empty when the log opened, otherwise the reason it didn't */
   openLog(name: string): Promise<string>
   readLog(name: string): Promise<string>

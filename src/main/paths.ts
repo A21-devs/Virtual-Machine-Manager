@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
 
 export interface DataPaths {
@@ -111,4 +111,23 @@ export function detectAccel(qemu: string): Promise<'whpx' | 'tcg'> {
       resolve(a)
     })
   })
+}
+
+/**
+ * Why Explorer shouldn't be opened on `file`, or null. Allowed: an existing file anywhere under
+ * one of `trees` (the data folder), or directly in one of `folders` (a VM's disk folder, which
+ * can be a drive's root, so not below it). Windows paths ignore case.
+ */
+export function showInFolderError(file: unknown, trees: string[], folders: string[]): string | null {
+  if (typeof file !== 'string' || !isAbsolute(file)) return 'Not a file path'
+  const full = resolve(file).toLowerCase()
+  const under = (dir: string) => {
+    const rel = relative(resolve(dir).toLowerCase(), full)
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+  }
+  const inTree = trees.some(under)
+  const inFolder = folders.some((d) => dirname(full) === resolve(d).toLowerCase())
+  if (!inTree && !inFolder) return "That file isn't in a folder the app uses"
+  if (!existsSync(file)) return `${file} isn't there any more`
+  return null
 }

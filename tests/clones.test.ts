@@ -236,6 +236,7 @@ describe('linked clone cut off mid-way', () => {
     expect(notes).toEqual([])
     expect(stuck).toHaveLength(1)
     expect(stuck[0].diskPath).toBe(diskPath)
+    expect(stuck[0].base).toBe(base)
     expect(stuck[0].message).toContain(`Move ${base} back to ${diskPath}`)
     expect(markers(paths.disks)).toHaveLength(1)
     expect(existsSync(base)).toBe(true)
