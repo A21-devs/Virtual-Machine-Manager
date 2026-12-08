@@ -77,6 +77,9 @@ export function registerIpc(ctx: IpcContext): Backend {
   // the console isn't there in the installed app, so the ones that matter to the user go to the
   // renderer too. Deleted temp files above don't: nothing the user did is missing
   let startupNotes: StartupNote[] = relinked.notes.map((n) => ({ kind: 'info', ...n }))
+  // Show in folder must work for every file a note names, also when no VM in the library has
+  // its disk next to it any more (the VM was removed after the failed clone)
+  const noteFolders = relinked.stuck.map((s) => dirname(s.base))
   for (const s of relinked.stuck) {
     console.warn(s.message)
     startupNotes.push({ kind: 'error', title: "A VM's disk isn't back in place", body: s.message, path: s.base })
@@ -353,7 +356,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   // for toasts about a file. Limited to places the app keeps files, the renderer shouldn't be
   // able to point Explorer anywhere it likes
   ipcMain.handle('showInFolder', (_e, file: unknown) => {
-    const err = showInFolderError(file, [paths.root], listConfigs(paths).map((c) => dirname(c.diskPath)))
+    const err = showInFolderError(file, [paths.root], [...listConfigs(paths).map((c) => dirname(c.diskPath)), ...noteFolders])
     if (err) throw new Error(err)
     shell.showItemInFolder(file as string)
   })
