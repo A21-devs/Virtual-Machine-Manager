@@ -48,6 +48,7 @@ const api: VmmApi = {
   importIso: (path, mode) => ipcRenderer.invoke('importIso', path, mode),
   clone: (name, newName, linked) => ipcRenderer.invoke('clone', name, newName, linked),
   openDataFolder: () => ipcRenderer.invoke('openDataFolder'),
+  showInFolder: (path) => ipcRenderer.invoke('showInFolder', path),
   openLog: (name) => ipcRenderer.invoke('openLog', name),
   readLog: (name) => ipcRenderer.invoke('readLog', name),
   onState: (cb) => listen('vm:state', cb),

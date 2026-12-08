@@ -1,7 +1,7 @@
 ﻿import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
-import { isAbsolute } from 'node:path'
+import { dirname, isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
 import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type PortState, type SaveStateResult, type StartResult, type StartupNote, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
@@ -9,7 +9,7 @@ import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, re
 import { runAutostart } from './autostart'
 import { GuestSetupServer } from './guestSetup'
 import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
-import { detectAccel, findQemu, qemuVersion, type DataPaths } from './paths'
+import { detectAccel, findQemu, qemuVersion, showInFolderError, type DataPaths } from './paths'
 import { portState } from './ports'
 import { Profiles } from './profiles'
 import { needSaveRoom } from './space'
@@ -79,7 +79,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   let startupNotes: StartupNote[] = relinked.notes.map((n) => ({ kind: 'info', ...n }))
   for (const s of relinked.stuck) {
     console.warn(s.message)
-    startupNotes.push({ kind: 'error', title: "A VM's disk isn't back in place", body: s.message })
+    startupNotes.push({ kind: 'error', title: "A VM's disk isn't back in place", body: s.message, path: s.base })
     // a Power on would make a blank disk where the real one should go back
     for (const c of listConfigs(paths)) if (samePath(c.diskPath, s.diskPath)) runner.holdStarts(c.name, true, s.message)
   }
@@ -350,6 +350,13 @@ export function registerIpc(ctx: IpcContext): Backend {
     typeof port === 'number' && validPort(port) ? portState(port, proto === 'udp' ? 'udp' : 'tcp') : 'in-use'
   )
   ipcMain.handle('openDataFolder', () => shell.openPath(paths.root))
+  // for toasts about a file. Limited to places the app keeps files, the renderer shouldn't be
+  // able to point Explorer anywhere it likes
+  ipcMain.handle('showInFolder', (_e, file: unknown) => {
+    const err = showInFolderError(file, [paths.root], listConfigs(paths).map((c) => dirname(c.diskPath)))
+    if (err) throw new Error(err)
+    shell.showItemInFolder(file as string)
+  })
   // openPath reports failures as a string instead of throwing, hand it to the renderer to show
   ipcMain.handle('openLog', async (_e, name: string): Promise<string> => {
     const file = logFile(paths.logs, listConfigs(paths), name)

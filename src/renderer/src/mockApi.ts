@@ -237,6 +237,7 @@ export function installMockApi(): void {
       return final
     },
     openDataFolder: async () => undefined,
+    showInFolder: async () => undefined,
     openLog: async () => '',
     readLog: async (name) => `> qemu-system-x86_64.exe -name ${name} -machine q35,accel=whpx,kernel-irqchip=off ...`,
     onState: (cb) => {

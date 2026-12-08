@@ -83,6 +83,8 @@ export const samePath = (a: string, b: string) => resolve(a).toLowerCase() === r
 /** a cut-off linked clone whose source VM has no disk, see recoverLinkedClones */
 export interface StuckClone {
   diskPath: string
+  /** the base that has to go back to diskPath */
+  base: string
   message: string
 }
 
@@ -159,6 +161,7 @@ export function recoverLinkedClones(disksDir: string, library: VmConfig[]): { do
         const why = e instanceof Error ? e.message : String(e)
         stuck.push({
           diskPath: m.diskPath,
+          base: m.base,
           message: `A linked clone was cut off and the disk couldn't be moved back (${why}). Move ${m.base} back to ${m.diskPath} before you start that VM, or restart the app to try again.`
         })
       }
