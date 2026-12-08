@@ -5,15 +5,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig } from '@shared/config'
 import { dataPaths } from '../src/main/paths'
 import { Profiles } from '../src/main/profiles'
+import { COPY_HEADROOM } from '../src/main/space'
+import { agentHibernate } from '../src/main/agent'
 import type { ExitKind, VmRunner } from '../src/main/vmRunner'
 
 // the guest "agrees" to hibernate, how QEMU then goes away is up to each test
 vi.mock('../src/main/agent', () => ({ agentHibernate: vi.fn(async () => undefined) }))
 
 let root = ''
+const cfg4GB = 4096 * 1024 ** 2
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-function setup(how: ExitKind | 'timeout') {
+function setup(how: ExitKind | 'timeout', free: number | null = null) {
   root = mkdtempSync(join(tmpdir(), 'vmm-prof-save-'))
   const paths = dataPaths(root)
   const cfg = defaultConfig('save vm', paths.disks)
@@ -30,7 +33,7 @@ function setup(how: ExitKind | 'timeout') {
     startAfterWork: vi.fn(async () => 'started')
   }
   const onWork = vi.fn()
-  return { cfg, paths, runner, snapshotCreate, onWork, profiles: new Profiles(paths, runner as unknown as VmRunner, onWork) }
+  return { cfg, paths, runner, snapshotCreate, onWork, profiles: new Profiles(paths, runner as unknown as VmRunner, onWork, () => free) }
 }
 
 describe('saving a session profile', () => {
@@ -40,6 +43,22 @@ describe('saving a session profile', () => {
     expect(p).toMatchObject({ label: 'work', kind: 'session', hasShot: true })
     expect(snapshotCreate).toHaveBeenCalledWith(cfg.diskPath, p.tag)
     expect(runner.startAfterWork).toHaveBeenCalledWith(cfg)
+  })
+
+  it('refuses before asking the guest to hibernate when the drive is too full', async () => {
+    const { cfg, profiles, runner, snapshotCreate } = setup('guest', 1024 ** 3)
+    vi.mocked(agentHibernate).mockClear()
+    // 4 GB of RAM wants about 2.5 GB free
+    await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/^Saving the running session needs about 2\.5 GB free on .+, there's 1\.0 GB\. The saved state can take up to the VM's memory \(4\.0 GB\)/)
+    expect(agentHibernate).not.toHaveBeenCalled()
+    expect(snapshotCreate).not.toHaveBeenCalled()
+    expect(runner.markExpectedExit).not.toHaveBeenCalled()
+    expect(profiles.isBusy(cfg.name)).toBe(false)
+  })
+
+  it('saves when half the RAM and the headroom fit', async () => {
+    const { cfg, profiles } = setup('guest', cfg4GB / 2 + COPY_HEADROOM)
+    expect((await profiles.take(cfg, 'work', '')).kind).toBe('session')
   })
 
   it('makes no profile when the VM is forced off mid-save', async () => {
