@@ -110,6 +110,8 @@ export default function App() {
   const current = useMemo(() => vms.find((v) => v.name === selected) ?? null, [vms, selected])
   const status: VmStatus = current ? states[current.name] ?? 'off' : 'off'
   const work = current && vmWork[current.name] ? workLabel[vmWork[current.name]] : null
+  // a VM whose QEMU is up holds its forwarded ports, the port forward editor names it
+  const others = useMemo(() => vms.filter((v) => v !== current).map((v) => ({ ...v, status: states[v.name] ?? 'off' })), [vms, current, states])
   const latestUsage = useMemo(() => Object.fromEntries(Object.entries(usage).map(([n, h]) => [n, h[h.length - 1]])), [usage])
 
   const guard = async (fn: () => Promise<unknown>, failTitle: string) => {
@@ -354,7 +356,7 @@ export default function App() {
             toast={toasts.push}
             onNeedsSetup={(reason) => setSetupFor({ vm: current, reason })}
             onDiskChanged={refresh}
-            others={vms.filter((v) => v !== current)}
+            others={others}
           />
         ) : (
           <main className="empty">

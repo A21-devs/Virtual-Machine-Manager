@@ -3,7 +3,7 @@ import type { VmConfig } from '@shared/config'
 import type { HostInfo, VmStatus } from '@shared/ipc'
 import { fileName, gb } from '../util'
 import DiskTools from './DiskTools'
-import PortForwards from './PortForwards'
+import PortForwards, { type OtherVm } from './PortForwards'
 import type { PushToast } from './Toasts'
 
 interface Props {
@@ -27,7 +27,7 @@ interface Props {
   toast: PushToast
   onDiskChanged: () => void
   /** the rest of the library, for the port forward notes */
-  others: VmConfig[]
+  others: OtherVm[]
 }
 
 export default function Hardware(props: Props) {
