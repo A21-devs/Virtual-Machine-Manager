@@ -72,7 +72,12 @@ export default function App() {
     })
     // an event is newer than the first answer, so once one came the answer is dropped
     let holdsEvent = false
-    window.vmm.diskHolds().then((h) => holdsEvent || setDiskHolds(h), () => undefined)
+    window.vmm.diskHolds().then(
+      (h) => {
+        if (!holdsEvent) setDiskHolds(h)
+      },
+      () => undefined
+    )
     const offHolds = window.vmm.onDiskHolds((h) => {
       holdsEvent = true
       setDiskHolds(h)
