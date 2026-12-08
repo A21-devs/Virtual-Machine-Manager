@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PortForward } from '@shared/config'
+import type { VmStatus } from '@shared/ipc'
 import { PRESET_TRIES, forwardError, holderText, presetPort, sharedText } from '../src/renderer/src/components/PortForwards'
 
 const tcp = (hostPort: number, guestPort = 22): PortForward => ({ proto: 'tcp', hostPort, guestPort })
@@ -46,22 +47,22 @@ describe('sharedText', () => {
 })
 
 describe('holderText', () => {
-  const vm = (name: string, running: boolean, ...forwards: PortForward[]) => ({ name, running, forwards })
+  const vm = (name: string, status: VmStatus, ...forwards: PortForward[]) => ({ name, status, forwards })
 
   it('names a running VM that forwards the same host port', () => {
-    expect(holderText(tcp(2222), [vm('Ubuntu', false, tcp(2222)), vm('Kali', true, tcp(2222, 23))])).toBe('Kali is running and has this port')
+    expect(holderText(tcp(2222), [vm('Ubuntu', 'off', tcp(2222)), vm('Kali', 'running', tcp(2222, 23))])).toBe('Kali is running and has this port')
   })
 
   it('is null when the VMs with that port are off', () => {
-    expect(holderText(tcp(2222), [vm('Kali', false, tcp(2222))])).toBeNull()
+    expect(holderText(tcp(2222), [vm('Kali', 'off', tcp(2222))])).toBeNull()
     expect(holderText(tcp(2222), [{ name: 'Kali', forwards: [tcp(2222)] }])).toBeNull()
   })
 
   it('only matches the same protocol and host port', () => {
-    expect(holderText(tcp(2222), [vm('Kali', true, tcp(2223))])).toBeNull()
-    expect(holderText(tcp(2222), [vm('Kali', true, { proto: 'udp', hostPort: 2222, guestPort: 22 })])).toBeNull()
+    expect(holderText(tcp(2222), [vm('Kali', 'running', tcp(2223))])).toBeNull()
+    expect(holderText(tcp(2222), [vm('Kali', 'running', { proto: 'udp', hostPort: 2222, guestPort: 22 })])).toBeNull()
     // the guest port doesn't matter, the host port is what's bound on this PC
-    expect(holderText(tcp(2222, 80), [vm('Kali', true, tcp(2222, 22))])).toBe('Kali is running and has this port')
+    expect(holderText(tcp(2222, 80), [vm('Kali', 'paused', tcp(2222, 22))])).toBe('Kali is running and has this port')
   })
 })
 

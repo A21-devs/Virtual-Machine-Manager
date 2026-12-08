@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { validPort, type PortForward } from '@shared/config'
-import type { PortState } from '@shared/ipc'
+import type { PortState, VmStatus } from '@shared/ipc'
 
 interface Props {
   forwards: PortForward[]
@@ -12,12 +12,14 @@ interface Props {
   others: OtherVm[]
 }
 
-/** another VM in the library. running: its QEMU is up (also paused), so it holds its forwarded ports */
+/** another VM in the library. Any status but off means its QEMU is up and holds its forwarded ports */
 export interface OtherVm {
   name: string
   forwards: PortForward[]
-  running?: boolean
+  status?: VmStatus
 }
+
+const isUp = (o: OtherVm) => o.status !== undefined && o.status !== 'off'
 
 const PRESETS: { label: string; f: PortForward }[] = [
   { label: 'SSH', f: { proto: 'tcp', hostPort: 2222, guestPort: 22 } },
@@ -52,7 +54,7 @@ export function sharedText(f: PortForward, others: Props['others']): string | nu
  * VM Power on names when it refuses.
  */
 export function holderText(f: PortForward, others: Props['others']): string | null {
-  const holder = others.find((o) => o.running && o.forwards.some((g) => g.proto === f.proto && g.hostPort === f.hostPort))
+  const holder = others.find((o) => isUp(o) && o.forwards.some((g) => g.proto === f.proto && g.hostPort === f.hostPort))
   return holder ? `${holder.name} is running and has this port` : null
 }
 
@@ -98,8 +100,9 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
   const [taken, setTaken] = useState<Record<string, PortState>>({})
   const idBase = useId()
 
-  // another VM starting or stopping frees or takes ports, so the rows are checked again then
-  const runningOthers = JSON.stringify(others.filter((o) => o.running).map((o) => o.name))
+  // another VM starting or stopping takes or frees ports, so the rows are checked again then. By
+  // status, not only on/off: at 'starting' its QEMU may not have bound the ports yet
+  const runningOthers = JSON.stringify(others.filter(isUp).map((o) => [o.name, o.status]))
 
   // warn about host ports something else on this PC already has bound
   useEffect(() => {
