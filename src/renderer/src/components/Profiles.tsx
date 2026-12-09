@@ -18,6 +18,8 @@ interface Props {
   toast: PushToast
   /** the guest agent didn't answer, show the one-time setup */
   onNeedsSetup: (reason: string) => void
+  /** why the VM can't start because its disk isn't back in place, see diskHolds */
+  diskHold: string | null
 }
 
 const KIND: Record<Profile['kind'], string> = {
@@ -26,7 +28,7 @@ const KIND: Record<Profile['kind'], string> = {
   disk: 'disk only, boots fresh'
 }
 
-export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetup }: Props) {
+export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetup, diskHold }: Props) {
   const [list, setList] = useState<Profile[] | null>(null)
   const [label, setLabel] = useState('')
   const [note, setNote] = useState('')
@@ -36,7 +38,8 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
   // started here, or still running from before this tab was last shown, or disk work
   const held = busy !== null || work !== null
   // off saves the disk only. Starting or paused can't do either yet.
-  const canTake = (status === 'running' || off) && label.trim() !== '' && !held
+  // a held VM's disk isn't at its path, the backend refuses all three with the same reason
+  const canTake = (status === 'running' || off) && label.trim() !== '' && !held && diskHold === null
 
   const load = useCallback(async () => {
     try {
@@ -100,21 +103,23 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
       : busy === `d${p.tag}` || (otherWork && work === 'removing' && workTag === p.tag)
         ? 'removing'
         : null
-  const hint = otherWork
-    ? `${workLabel[work]}${workProfile ? ` "${workProfile.label}"` : ''} on ${vm.name}. Wait for it to finish.`
-    : status === 'running' || savingSession
-      ? `Saves everything that's open in ${vm.name}. It closes for a moment while it saves, then comes right back. Launch the profile any time to return to exactly this point.`
-      : status === 'paused'
-        ? `${vm.name} is paused. Resume it to save a profile, a paused guest can't save itself.`
-        : status === 'starting'
-          ? `${vm.name} is starting. Wait until it's up to save a profile.`
-          : `${vm.name} is off, so this saves the disk only. Launching it later boots fresh from that point. Power it on first to save everything that's open.`
+  const hint = diskHold
+    ? `Not possible until ${vm.name}'s disk is back in place. ${diskHold}`
+    : otherWork
+      ? `${workLabel[work]}${workProfile ? ` "${workProfile.label}"` : ''} on ${vm.name}. Wait for it to finish.`
+      : status === 'running' || savingSession
+        ? `Saves everything that's open in ${vm.name}. It closes for a moment while it saves, then comes right back. Launch the profile any time to return to exactly this point.`
+        : status === 'paused'
+          ? `${vm.name} is paused. Resume it to save a profile, a paused guest can't save itself.`
+          : status === 'starting'
+            ? `${vm.name} is starting. Wait until it's up to save a profile.`
+            : `${vm.name} is off, so this saves the disk only. Launching it later boots fresh from that point. Power it on first to save everything that's open.`
 
   return (
     <div className="profiles">
       <section className="panel">
         <h2>Save a profile</h2>
-        <p className="muted">{hint}</p>
+        <p className={diskHold ? 'warn-text' : 'muted'}>{hint}</p>
         <div className="profile-form">
           <input
             placeholder="Name, e.g. tools set up"
@@ -179,9 +184,9 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
                     <button
                       className="btn small primary"
                       aria-label={`Launch ${p.label}`}
-                      disabled={held || status === 'starting'}
+                      disabled={held || status === 'starting' || diskHold !== null}
                       onClick={() => launch(p)}
-                      title="Go back to this profile and start it"
+                      title={diskHold ?? 'Go back to this profile and start it'}
                     >
                       <Play size={13} /> {rowWork(p) === 'launching' ? 'Launching…' : 'Launch'}
                     </button>
@@ -191,8 +196,8 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
                     <button
                       className="icon-btn danger"
                       aria-label={`Delete ${p.label}`}
-                      title="Delete"
-                      disabled={held}
+                      title={diskHold ?? 'Delete'}
+                      disabled={held || diskHold !== null}
                       onClick={() => confirm(`Delete the profile "${p.label}"?`) && act(`d${p.tag}`, () => window.vmm.deleteProfile(vm.name, p.tag), 'Profile deleted')}
                     >
                       <Trash2 size={14} />
