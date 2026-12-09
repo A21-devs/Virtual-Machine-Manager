@@ -13,7 +13,7 @@ npm run dev                 # the app
 npm run dev:web             # the UI alone in a browser with a fake backend, no QEMU needed
 ```
 
-`npm run dev:web` serves the UI at http://localhost:5199 with three made-up VMs (Kali, Parrot Home, Windows 11) from `src/renderer/src/mockApi.ts`. Some states are hard to reach on purpose with a real backend, so the mock can show them from a query parameter:
+`npm run dev:web` serves the UI at http://localhost:5199 with three made-up VMs (Kali, Parrot Home, Windows 11) from `src/renderer/src/mockApi.ts`. Some states only come up when something has gone wrong, so the mock can show them from a query parameter instead:
 
 - `?held=<VM name>` shows that VM as held because its disk isn't back, like after a failed linked clone: Power on is disabled with the reason, and the red startup note with its Show in folder button appears. For example http://localhost:5199/?held=Kali
 
