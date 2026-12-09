@@ -275,14 +275,15 @@ export function registerIpc(ctx: IpcContext): Backend {
     return notes
   })
 
-  ipcMain.handle('saveState', async (_e, name: string): Promise<SaveStateResult> => {
+  ipcMain.handle('saveState', async (_e, name: string, anyway: unknown): Promise<SaveStateResult> => {
     // a profile save may be waiting for this guest to hibernate, a second request would
     // hibernate it for the toolbar instead and the profile would snapshot the wrong save
     notBusy(name)
     const accel = runner.accelOf(name)
     if (!accel) throw new Error(`${name} is not running`)
-    // savevm writes the RAM into the disk file, hibernating fills the guest's swap in it
-    needSaveRoom(byName(name))
+    // savevm writes the RAM into the disk file, hibernating fills the guest's swap in it.
+    // Only a guess, so the user can choose Save anyway after seeing it fail
+    if (anyway !== true) needSaveRoom(byName(name))
     if (accel === 'tcg') {
       await runner.saveAndQuit(name)
       return { method: 'savevm' }
@@ -311,10 +312,10 @@ export function registerIpc(ctx: IpcContext): Backend {
   })
 
   ipcMain.handle('profiles', (_e, name: string) => profiles.list(byName(name)))
-  ipcMain.handle('takeProfile', (_e, name: string, label: string, note: string): Promise<Profile> => {
+  ipcMain.handle('takeProfile', (_e, name: string, label: string, note: string, anyway: unknown): Promise<Profile> => {
     // a profile of a VM that is off writes into its disk, which a compact or clone is reading or replacing
     notBusy(name)
-    return profiles.take(byName(name), String(label), String(note ?? ''))
+    return profiles.take(byName(name), String(label), String(note ?? ''), anyway === true)
   })
   ipcMain.handle('launchProfile', (_e, name: string, tag: string, force: boolean) => {
     notBusy(name)

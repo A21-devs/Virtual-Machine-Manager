@@ -1,5 +1,6 @@
 import { statSync, statfsSync } from 'node:fs'
 import { dirname, parse, resolve } from 'node:path'
+import { noRoomError } from '@shared/ipc'
 
 /** Free space checks for anything that writes a big file: compact, full clone, ISO copy. */
 
@@ -79,10 +80,13 @@ export function saveSpaceError(ramMB: number, free: number, drive: string): stri
   return spaceError('Saving the running session', ram * SAVE_RAM_SHARE, free, drive, tip)
 }
 
-/** Throws when the drive with `cfg`'s disk can't take a save of its running session. */
+/**
+ * Throws when the drive with `cfg`'s disk can't take a save of its running session. The error is
+ * a noRoomError, so the UI can offer to save anyway.
+ */
 export function needSaveRoom(cfg: { diskPath: string; ramMB: number }, freeAt: FreeAt = freeBytesAt): void {
   const free = freeAt(cfg.diskPath)
   if (free === null) return
   const err = saveSpaceError(cfg.ramMB, free, driveOf(cfg.diskPath))
-  if (err) throw new Error(err)
+  if (err) throw noRoomError(err)
 }

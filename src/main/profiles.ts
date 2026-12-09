@@ -145,7 +145,7 @@ export class Profiles {
    * Saves a new profile. A running VM saves its whole session (see takeSession). A VM that is
    * off gets a disk-only snapshot, which is quick and needs nothing from the guest.
    */
-  take(cfg: VmConfig, label: string, note: string): Promise<Profile> {
+  take(cfg: VmConfig, label: string, note: string, anyway = false): Promise<Profile> {
     return this.exclusive(cfg.name, 'saving', async () => {
       const clean = cleanLabel(label)
       // before the off branch, which would say the VM has no disk yet and to power it on
@@ -155,8 +155,9 @@ export class Profiles {
       if (status === 'starting') throw new Error(`${cfg.name} is still starting. Try again once it is up.`)
       // a stopped guest can't answer the agent, and that would look like the agent is missing
       if (status !== 'running') throw new Error('Resume the VM first, a paused guest cannot save itself')
-      // before the guest is asked to hibernate, a refusal afterwards would leave it off
-      needSaveRoom(cfg, this.freeAt)
+      // before the guest is asked to hibernate, a refusal afterwards would leave it off.
+      // anyway: the user saw this refusal and chose to save regardless
+      if (!anyway) needSaveRoom(cfg, this.freeAt)
       return this.takeSession(cfg, clean, note.trim())
     })
   }
