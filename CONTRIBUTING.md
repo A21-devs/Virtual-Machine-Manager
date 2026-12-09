@@ -16,6 +16,7 @@ npm run dev:web             # the UI alone in a browser with a fake backend, no 
 `npm run dev:web` serves the UI at http://localhost:5199 with three made-up VMs (Kali, Parrot Home, Windows 11) from `src/renderer/src/mockApi.ts`. Some states only come up when something has gone wrong, so the mock can show them from a query parameter instead:
 
 - `?held=<VM name>` shows that VM as held because its disk isn't back, like after a failed linked clone: Power on is disabled with the reason, and the red startup note with its Show in folder button appears. For example http://localhost:5199/?held=Kali
+- `?clonefail` makes every linked clone fail the way it does when the source's disk can't be moved back: the clone dialog shows the error with a Show in folder button, and the source VM is held afterwards.
 
 If you add a switch like this to the mock, list it here too.
 

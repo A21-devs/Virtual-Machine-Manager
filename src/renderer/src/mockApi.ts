@@ -1,7 +1,7 @@
 ﻿// Fake backend so the UI can run in a normal browser (npm run dev:web).
 // Handy for working on layout without booting real VMs.
 import { defaultConfig, type VmConfig } from '@shared/config'
-import type { AppSettings, Profile, VmmApi, VmRuntimeState, VmUsage, VmWork } from '@shared/ipc'
+import { errorWithFile, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
 
 // a gray "desktop" so the preview and profile thumbnails have something to show
 function fakeScreen(label: string): string {
@@ -66,6 +66,9 @@ export function installMockApi(): void {
   // ?held=<VM name> shows that VM as held because its disk isn't back, like after a failed linked clone
   const heldVm = new URLSearchParams(location.search).get('held')
   const holds: Record<string, string> = heldVm ? { [heldVm]: `${heldVm}'s disk is still at C:\\Users\\you\\VMs\\disks\\${heldVm}.base-mock.qcow2. Restart the app and it moves it back.` } : {}
+  const holdListeners = new Set<(h: Record<string, string>) => void>()
+  // ?clonefail makes every linked clone fail the way one does when the source's disk can't be moved back
+  const cloneFails = new URLSearchParams(location.search).has('clonefail')
 
   const api: VmmApi = {
     host: async () => ({
@@ -201,7 +204,17 @@ export function installMockApi(): void {
         if (running(name)) throw new Error(`Power off ${name} before you clone it.`)
         const n = newName.trim()
         if (vms.some((v) => v.name.toLowerCase() === n.toLowerCase())) throw new Error(`A VM called "${n}" already exists`)
-        const copy = { ...src, name: n, diskPath: `${disks}\\${n}.qcow2`, autostart: false, resumeLast: false }
+        if (linked && cloneFails) {
+          // like cloneVm when qemu-img fails and the source's disk can't be renamed back
+          const base = `${disks}\\${name}.base-mock.qcow2`
+          holds[name] = `${name}'s disk is still at ${base}. Restart the app and it moves it back.`
+          holdListeners.forEach((cb) => cb({ ...holds }))
+          throw errorWithFile(
+            base,
+            `qemu-img: Could not create '${disks}\\${n}.qcow2': Permission denied\n\n${name}'s disk couldn't be moved back yet. Restart the app before you start ${name}: it moves the disk back from ${base}.`
+          )
+        }
+        const copy ={ ...src, name: n, diskPath: `${disks}\\${n}.qcow2`, autostart: false, resumeLast: false }
         vms = [...vms, copy]
         return copy
       }),
@@ -254,7 +267,10 @@ export function installMockApi(): void {
       return () => stateListeners.delete(cb)
     },
     onCrash: () => () => undefined,
-    onDiskHolds: () => () => undefined,
+    onDiskHolds: (cb) => {
+      holdListeners.add(cb)
+      return () => holdListeners.delete(cb)
+    },
     onVmWork: (cb) => {
       workListeners.add(cb)
       return () => workListeners.delete(cb)
