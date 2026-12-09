@@ -25,6 +25,7 @@ function setup(how: ExitKind | 'timeout', free: number | null = null) {
   const snapshotCreate = vi.fn(async () => undefined)
   const runner = {
     state: () => ({ name: cfg.name, status: 'running' }),
+    diskHolds: () => ({}),
     screendump: async (_n: string, file: string) => writeFileSync(file, 'png'),
     agentPortOf: () => 1,
     markExpectedExit: vi.fn(),
@@ -104,6 +105,7 @@ describe('profile work with a tag', () => {
     const gate = new Promise<void>((r) => (release = r))
     const runner = {
       isRunning: () => false,
+      diskHolds: () => ({}),
       img: () => ({ snapshotDelete: async () => gate })
     }
     const onWork = vi.fn()

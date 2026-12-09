@@ -63,10 +63,11 @@ describe('profile folders', () => {
 
 describe('profiles of a VM that is off', () => {
   // a runner that only knows the VM's status and records qemu-img snapshot calls
-  const fake = (status: VmStatus) => {
+  const fake = (status: VmStatus, holds: Record<string, string> = {}) => {
     const created: string[] = []
     const runner = {
       state: (name: string) => ({ name, status, pid: null, startedAt: null }),
+      diskHolds: () => holds,
       img: () => ({ snapshotCreate: async (_disk: string, tag: string) => void created.push(tag) })
     } as unknown as VmRunner
     root = mkdtempSync(join(tmpdir(), 'vmm-prof-unit-'))
@@ -97,12 +98,19 @@ describe('profiles of a VM that is off', () => {
     const { paths, profiles } = fake('starting')
     await expect(profiles.take(defaultConfig('boot', paths.disks), 'x', '')).rejects.toThrow(/still starting/)
   })
+
+  it("gives the hold's reason when the disk isn't back, not 'power it on'", async () => {
+    const hold = "held's disk is still at C:\VMs\disks\held.base-x.qcow2. Restart the app and it moves it back."
+    const { paths, created, profiles } = fake('off', { held: hold })
+    await expect(profiles.take(defaultConfig('held', paths.disks), 'x', '')).rejects.toThrow(hold)
+    expect(created).toEqual([])
+  })
 })
 
 describe('editing a profile', () => {
   // a VM that is off with one profile p1 on its disk. info and snapshotCreate wait until released,
   // so a test can hold an edit or a take in the middle
-  const fake = () => {
+  const fake = (holds: Record<string, string> = {}) => {
     let snaps = ['p1']
     const deleted: string[] = []
     let releaseInfo = () => undefined as void
@@ -112,6 +120,7 @@ describe('editing a profile', () => {
     const runner = {
       state: (name: string) => ({ name, status: 'off', pid: null, startedAt: null }),
       isRunning: () => false,
+      diskHolds: () => holds,
       img: () => ({
         info: async () => {
           await infoGate
@@ -137,6 +146,18 @@ describe('editing a profile', () => {
     const holdInfo = () => (infoGate = new Promise<void>((r) => (releaseInfo = r)))
     return { cfg, deleted, meta, holdInfo, releaseInfo: () => releaseInfo(), releaseCreate, profiles: new Profiles(paths, runner) }
   }
+
+  it("launch and delete give the hold's reason instead of a qemu-img error", async () => {
+    const hold = "vm's disk is still at C:\VMs\disks\vm.base-x.qcow2. Restart the app and it moves it back."
+    const { deleted, meta, profiles } = fake({ vm: hold })
+    const cfg = defaultConfig('vm', dataPaths(root).disks)
+    await expect(profiles.launch(cfg, 'p1', false)).rejects.toThrow(hold)
+    await expect(profiles.remove(cfg, 'p1')).rejects.toThrow(hold)
+    expect(deleted).toEqual([])
+    expect(meta().p1).toBeDefined()
+    // and the refusal doesn't leave the VM marked busy
+    expect(profiles.isBusy('vm')).toBe(false)
+  })
 
   it('changes the label and note', async () => {
     const { cfg, meta, profiles } = fake()
