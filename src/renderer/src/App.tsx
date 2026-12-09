@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { VmConfig } from '@shared/config'
-import type { HostInfo, PowerAction, VmRuntimeState, VmStatus, VmUsage, VmWork } from '@shared/ipc'
+import { splitNoRoom, type HostInfo, type PowerAction, type SaveStateResult, type VmRuntimeState, type VmStatus, type VmUsage, type VmWork } from '@shared/ipc'
 import Sidebar from './components/Sidebar'
 import Toolbar from './components/Toolbar'
 import VmDetail from './components/VmDetail'
@@ -12,7 +12,7 @@ import Modal from './components/Modal'
 import CloneDialog from './components/CloneDialog'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
-import { errText, fileName, filterVms, isTyping, withSnapshot, workLabel } from './util'
+import { SAVE_ANYWAY_NOTE, errText, fileName, filterVms, isTyping, withSnapshot, workLabel } from './util'
 
 const HISTORY = 60 // usage samples kept per VM, 2 s apart = two minutes
 
@@ -293,10 +293,25 @@ export default function App() {
 
   const onSaveState = () => {
     if (!current) return
-    const vm = current
+    saveVm(current)
+  }
+
+  // anyway: the free space check refused this save and the user chose to save regardless
+  const saveVm = (vm: VmConfig, anyway = false) => {
     const name = vm.name
     guard(async () => {
-      const r = await window.vmm.saveState(name)
+      let r: SaveStateResult
+      try {
+        r = await window.vmm.saveState(name, anyway)
+      } catch (e) {
+        const room = splitNoRoom(errText(e))
+        if (room === null) throw e
+        // the check is a guess and can be too strict, so the user gets the last word
+        toasts.push('error', `Could not save ${name}`, `${room}\n\n${SAVE_ANYWAY_NOTE}`, {
+          action: { label: 'Save anyway', closes: true, run: () => saveVm(vm, true) }
+        })
+        return
+      }
       if (r.method === 'needs-setup') {
         setSetupFor({ vm, reason: r.reason })
       } else if (r.method === 'hibernate') {

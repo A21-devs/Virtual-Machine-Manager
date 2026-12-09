@@ -2,6 +2,10 @@
 export const errText = (e: unknown) =>
   String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
+/** under the free space message when a save of a running VM is refused, next to Save anyway */
+export const SAVE_ANYWAY_NOTE =
+  "The check is an estimate and can be too strict, for example for a guest that has hibernated before. If the drive fills up during the save, the save can't be resumed."
+
 /** the VMs the library shows for a filter text, in the same order */
 export const filterVms = <T extends { name: string }>(vms: T[], query: string): T[] => {
   const q = query.trim().toLowerCase()

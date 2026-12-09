@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Camera, Pencil, Play, Trash2 } from 'lucide-react'
 import type { VmConfig } from '@shared/config'
-import type { Profile, VmStatus, VmWork } from '@shared/ipc'
+import { splitNoRoom, type Profile, type VmStatus, type VmWork } from '@shared/ipc'
 import type { PushToast } from './Toasts'
-import { errText, when, workLabel } from '../util'
+import { SAVE_ANYWAY_NOTE, errText, when, workLabel } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -56,33 +56,39 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
     load()
   }, [load, status, work])
 
-  async function act(key: string, fn: () => Promise<unknown>, ok?: string) {
+  /** saveAnyway: offered when the free space check refused a save of the running VM */
+  async function act(key: string, fn: () => Promise<unknown>, ok?: string, saveAnyway?: () => void) {
     setBusy(key)
     try {
       await fn()
       if (ok) toast('ok', ok)
     } catch (e) {
       const msg = errText(e)
+      const room = splitNoRoom(msg)
       if (msg.startsWith('needs-guest-setup')) onNeedsSetup(msg.replace(/^needs-guest-setup:\s*/, ''))
-      else toast('error', 'That did not work', msg)
+      else if (room !== null && saveAnyway) toast('error', 'Not enough free space', `${room}\n\n${SAVE_ANYWAY_NOTE}`, { action: { label: 'Save anyway', closes: true, run: saveAnyway } })
+      else toast('error', 'That did not work', room ?? msg)
     } finally {
       setBusy(null)
       load()
     }
   }
 
-  const save = () => {
-    const name = label.trim()
+  const save = () => take(label.trim(), note, false)
+
+  // Save anyway repeats the save with the name and note it was asked with, not what the fields hold by then
+  const take = (name: string, noteText: string, anyway: boolean) => {
     // the key says which kind of save is running, the status flips to off and back during a session save
     const wasOff = off
     act(
       wasOff ? 'take-disk' : 'take',
       async () => {
-        await window.vmm.takeProfile(vm.name, name, note)
+        await window.vmm.takeProfile(vm.name, name, noteText, anyway)
         setLabel('')
         setNote('')
       },
-      wasOff ? `Saved "${name}"` : `Saved "${name}". ${vm.name} is coming back up.`
+      wasOff ? `Saved "${name}"` : `Saved "${name}". ${vm.name} is coming back up.`,
+      anyway ? undefined : () => take(name, noteText, true)
     )
   }
 

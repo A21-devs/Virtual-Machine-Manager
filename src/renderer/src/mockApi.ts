@@ -1,7 +1,7 @@
 ﻿// Fake backend so the UI can run in a normal browser (npm run dev:web).
 // Handy for working on layout without booting real VMs.
 import { defaultConfig, type VmConfig } from '@shared/config'
-import { errorWithFile, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
+import { errorWithFile, noRoomError, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
 
 // a gray "desktop" so the preview and profile thumbnails have something to show
 function fakeScreen(label: string): string {
@@ -69,6 +69,14 @@ export function installMockApi(): void {
   const holdListeners = new Set<(h: Record<string, string>) => void>()
   // ?clonefail makes every linked clone fail the way one does when the source's disk can't be moved back
   const cloneFails = new URLSearchParams(location.search).has('clonefail')
+  // ?full makes the free space check refuse every save of a running VM, until Save anyway
+  const driveFull = new URLSearchParams(location.search).has('full')
+  const noRoom = (name: string) => {
+    const ram = (vms.find((v) => v.name === name)?.ramMB ?? 4096) / 1024
+    return noRoomError(
+      `Saving the running session needs about ${(ram / 2 + 0.5).toFixed(1)} GB free on C:, there's 1.2 GB. The saved state can take up to the VM's memory (${ram.toFixed(1)} GB). Free up some space and try again.`
+    )
+  }
 
   const api: VmmApi = {
     host: async () => ({
@@ -120,8 +128,9 @@ export function installMockApi(): void {
     states: async () => Object.values(states),
     diskHolds: async () => ({ ...holds }),
     vmWork: async () => ({ work: Object.fromEntries(busy), tags: Object.fromEntries(tags) }),
-    saveState: async (name) => {
+    saveState: async (name, anyway) => {
       notBusy(name)
+      if (driveFull && !anyway) throw noRoom(name)
       // the mock pretends to be WHPX: the guest hibernates and powers off by itself
       later(1500, () => emit({ name, status: 'off', pid: null, startedAt: null }))
       return { method: 'hibernate' }
@@ -131,7 +140,7 @@ export function installMockApi(): void {
     // a real held VM lists no profiles (its disk isn't there to read), the mock keeps them so the
     // disabled Launch and Delete can be looked at with ?held=
     profiles: async (name) => [...(profiles[name] ?? [])],
-    takeProfile: async (name, label, note) => {
+    takeProfile: async (name, label, note, anyway) => {
       if (holds[name]) throw new Error(holds[name])
       if (!running(name)) {
         const p: Profile = { tag: `p${Date.now().toString(36)}`, label: label.trim(), note: note.trim(), created: Date.now(), kind: 'disk', hasShot: false }
@@ -140,6 +149,7 @@ export function installMockApi(): void {
       }
       if (states[name]?.status === 'starting') throw new Error(`${name} is still starting. Try again once it is up.`)
       if (states[name]?.status !== 'running') throw new Error('Resume the VM first, a paused guest cannot save itself')
+      if (driveFull && !anyway) throw noRoom(name)
       if (!agentReady.has(name)) {
         agentReady.add(name)
         throw new Error('needs-guest-setup: The guest agent is not answering.')

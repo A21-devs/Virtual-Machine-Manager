@@ -17,6 +17,7 @@ npm run dev:web             # the UI alone in a browser with a fake backend, no 
 
 - `?held=<VM name>` shows that VM as held because its disk isn't back, like after a failed linked clone: Power on is disabled with the reason, and the red startup note with its Show in folder button appears. For example http://localhost:5199/?held=Kali
 - `?clonefail` makes every linked clone fail the way it does when the source's disk can't be moved back: the clone dialog shows the error with a Show in folder button, and the source VM is held afterwards.
+- `?full` makes the free space check refuse every Save state and session profile of a running VM, so the toast with Save anyway shows. Save anyway goes through.
 
 If you add a switch like this to the mock, list it here too.
 
