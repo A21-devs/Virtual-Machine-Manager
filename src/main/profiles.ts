@@ -151,6 +151,9 @@ export class Profiles {
       // before the off branch, which would say the VM has no disk yet and to power it on
       this.needDiskBack(cfg)
       const status = this.runner.state(cfg.name).status
+      // Save anyway was offered for a running session. Turned off since, it would quietly make a
+      // disk-only profile instead, which isn't what was asked for
+      if (status === 'off' && anyway) throw new Error(`${cfg.name} is off now, so there's no running session to save. Save the profile again to save its disk.`)
       if (status === 'off') return this.takeDisk(cfg, clean, note.trim())
       if (status === 'starting') throw new Error(`${cfg.name} is still starting. Try again once it is up.`)
       // a stopped guest can't answer the agent, and that would look like the agent is missing
