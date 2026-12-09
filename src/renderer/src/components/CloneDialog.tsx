@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { FolderOpen } from 'lucide-react'
 import { validateVmName } from '@shared/config'
+import { splitFileError } from '@shared/ipc'
 import Modal from './Modal'
 import { errText } from '../util'
 
@@ -25,16 +27,23 @@ export default function CloneDialog({ source, taken, onClone, onClose }: Props) 
   const [busy, setBusy] = useState(false)
   // shown in the dialog, a toast would end up under the modal backdrop
   const [failed, setFailed] = useState<string | null>(null)
+  // a disk the failed clone couldn't move back, offered as Show in folder
+  const [failedFile, setFailedFile] = useState<string | null>(null)
+  const [folderError, setFolderError] = useState<string | null>(null)
   const error = validateVmName(name) ?? (taken.some((t) => t.toLowerCase() === name.trim().toLowerCase()) ? 'A VM with this name already exists' : null)
 
   async function go() {
     if (error || busy) return
     setBusy(true)
     setFailed(null)
+    setFailedFile(null)
+    setFolderError(null)
     try {
       await onClone(name.trim(), linked)
     } catch (e) {
-      setFailed(errText(e))
+      const { file, message } = splitFileError(errText(e))
+      setFailed(message)
+      setFailedFile(file)
     } finally {
       setBusy(false)
     }
@@ -85,6 +94,20 @@ export default function CloneDialog({ source, taken, onClone, onClose }: Props) 
         <p className="prop-error" role="alert">
           Clone failed: {failed}
         </p>
+      )}
+      {failedFile && (
+        <div className="clone-file">
+          <button
+            className="btn small"
+            onClick={() => {
+              setFolderError(null)
+              window.vmm.showInFolder(failedFile).catch((e) => setFolderError(errText(e)))
+            }}
+          >
+            <FolderOpen size={13} /> Show in folder
+          </button>
+          {folderError && <span className="prop-error">{folderError}</span>}
+        </div>
       )}
       <p className="muted">Profiles stay with {source}. Port forwards are copied to free host ports, and auto-start is off for the copy.</p>
     </Modal>

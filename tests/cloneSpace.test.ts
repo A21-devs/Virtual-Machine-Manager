@@ -26,7 +26,7 @@ function fakeRunner(sizes: Record<string, { actual: number; backing?: string; sn
       writeFileSync(dst, 'copy')
     }
   }
-  return { runner: { isRunning: () => false, img: () => img } as unknown as VmRunner, converted }
+  return { runner: { isRunning: () => false, diskHolds: () => ({}), img: () => img } as unknown as VmRunner, converted }
 }
 
 describe('full clone free space check', () => {

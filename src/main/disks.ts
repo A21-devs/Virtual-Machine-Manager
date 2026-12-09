@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { validateVmName, type PortForward, type VmConfig } from '@shared/config'
+import { errorWithFile } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import type { ImgSnapshot } from './qemuImg'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
@@ -261,6 +262,9 @@ export async function cloneVm(
   // config files are per name and Windows file names ignore case
   if (library.some((o) => o.name.toLowerCase() === name.toLowerCase())) throw new Error(`A VM called "${name}" already exists`)
   needOff(runner, cfg, 'clone it')
+  // held after a failed linked clone: its disk is at the base, not missing, so not "no disk yet"
+  const hold = runner.diskHolds()[cfg.name]
+  if (hold) throw new Error(hold)
   if (!existsSync(cfg.diskPath)) throw new Error('This VM has no disk yet, there is nothing to clone')
   const target = join(paths.disks, `${name}.qcow2`)
   if (existsSync(target)) throw new Error(`${target} already exists`)
@@ -331,9 +335,13 @@ ${cfg.name} still works, on top of ${base}. Restart the app to finish tidying up
         }
         // no disk at the VM's path: a Power on now would make a blank one there
         runner.holdStarts(cfg.name, true, `${cfg.name}'s disk is still at ${base}. Restart the app and it moves it back.`)
-        throw new Error(`${why}
+        // the dialog offers Show in folder on the base
+        throw errorWithFile(
+          base,
+          `${why}
 
-${cfg.name}'s disk couldn't be moved back yet. Restart the app before you start ${cfg.name}: it moves the disk back from ${base}.`)
+${cfg.name}'s disk couldn't be moved back yet. Restart the app before you start ${cfg.name}: it moves the disk back from ${base}.`
+        )
       }
       tryRemove(marker)
       throw e

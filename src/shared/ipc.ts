@@ -86,6 +86,25 @@ export interface AutostartIssue {
 /** a host port: free, taken by a program, or in a range Windows keeps for itself */
 export type PortState = 'free' | 'in-use' | 'reserved'
 
+const FILE_PREFIX = 'with-file:'
+
+/**
+ * An error that comes with a file the user has to do something about, like a disk a failed linked
+ * clone couldn't move back. IPC only keeps an error's message, so the path rides at its start
+ * ("with-file:<path>" and a line break) and splitFileError takes it off again in the renderer.
+ */
+export function errorWithFile(file: string, message: string): Error {
+  return new Error(`${FILE_PREFIX}${file}\n${message}`)
+}
+
+/** the file an errorWithFile carries and the message to show, or no file for any other error text */
+export function splitFileError(text: string): { file: string | null; message: string } {
+  const nl = text.indexOf('\n')
+  if (!text.startsWith(FILE_PREFIX) || nl < 0) return { file: null, message: text }
+  const file = text.slice(FILE_PREFIX.length, nl)
+  return file ? { file, message: text.slice(nl + 1) } : { file: null, message: text }
+}
+
 /**
  * Something the app put right at startup that the user should hear about, shown once as a toast.
  * error: they have to do something before a VM can start.

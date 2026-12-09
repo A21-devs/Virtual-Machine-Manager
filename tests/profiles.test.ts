@@ -100,7 +100,7 @@ describe('profiles of a VM that is off', () => {
   })
 
   it("gives the hold's reason when the disk isn't back, not 'power it on'", async () => {
-    const hold = "held's disk is still at C:\VMs\disks\held.base-x.qcow2. Restart the app and it moves it back."
+    const hold = "held's disk is still at C:\\VMs\\disks\\held.base-x.qcow2. Restart the app and it moves it back."
     const { paths, created, profiles } = fake('off', { held: hold })
     await expect(profiles.take(defaultConfig('held', paths.disks), 'x', '')).rejects.toThrow(hold)
     expect(created).toEqual([])
@@ -148,7 +148,7 @@ describe('editing a profile', () => {
   }
 
   it("launch and delete give the hold's reason instead of a qemu-img error", async () => {
-    const hold = "vm's disk is still at C:\VMs\disks\vm.base-x.qcow2. Restart the app and it moves it back."
+    const hold = "vm's disk is still at C:\\VMs\\disks\\vm.base-x.qcow2. Restart the app and it moves it back."
     const { deleted, meta, profiles } = fake({ vm: hold })
     const cfg = defaultConfig('vm', dataPaths(root).disks)
     await expect(profiles.launch(cfg, 'p1', false)).rejects.toThrow(hold)

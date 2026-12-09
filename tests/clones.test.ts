@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig, type PortForward } from '@shared/config'
+import { errorWithFile, splitFileError } from '@shared/ipc'
 import { CLONE_SUFFIX, COMPACT_SUFFIX, LINK_SUFFIX, cloneVm, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, shiftForwards } from '../src/main/disks'
 import { dataPaths } from '../src/main/paths'
 import type { VmRunner } from '../src/main/vmRunner'
@@ -42,6 +43,20 @@ describe('suggestCloneName', () => {
   it('picks the first free copy name, ignoring case', () => {
     expect(suggestCloneName('Kali', ['Kali'])).toBe('Kali copy')
     expect(suggestCloneName('Kali', ['Kali', 'kali COPY', 'Kali copy 2'])).toBe('Kali copy 3')
+  })
+})
+
+describe('errors that carry a file', () => {
+  it('get the file and the message back, line breaks in the message included', () => {
+    const e = errorWithFile('C:\\VMs\\disks\\Kali.base-x.qcow2', 'qemu-img failed\n\nRestart the app.')
+    expect(splitFileError(e.message)).toEqual({ file: 'C:\\VMs\\disks\\Kali.base-x.qcow2', message: 'qemu-img failed\n\nRestart the app.' })
+  })
+
+  it('leave any other error text alone', () => {
+    expect(splitFileError('Power off Kali before you clone it.')).toEqual({ file: null, message: 'Power off Kali before you clone it.' })
+    // the prefix without a path or without a line break isn't one
+    expect(splitFileError('with-file:\nx')).toEqual({ file: null, message: 'with-file:\nx' })
+    expect(splitFileError('with-file:C:\\x')).toEqual({ file: null, message: 'with-file:C:\\x' })
   })
 })
 
@@ -127,7 +142,7 @@ describe('linked clone cut off mid-way', () => {
         return Promise.resolve()
       }
     }
-    return { isRunning: () => false, img: () => img } as unknown as VmRunner
+    return { isRunning: () => false, diskHolds: () => ({}), img: () => img } as unknown as VmRunner
   }
 
     const settle = () => new Promise((r) => setTimeout(r, 0))
@@ -262,6 +277,7 @@ describe('linked clone that fails and cannot undo itself', () => {
     }
     const runner = {
       isRunning: () => false,
+      diskHolds: () => Object.fromEntries(holds.filter(([, on]) => on).map(([n, , r]) => [n, r])),
       img: () => img,
       holdStarts: (name: string, hold: boolean, reason?: string) => holds.push([name, hold, reason])
     } as unknown as VmRunner
@@ -281,11 +297,17 @@ describe('linked clone that fails and cannot undo itself', () => {
     })
     const err = await cloneVm(runner, paths, src, 'Kali copy', true, [src]).catch((e: Error) => e)
     expect(err).toBeInstanceOf(Error)
-    expect((err as Error).message).toContain('qemu-img failed')
-    expect((err as Error).message).toContain(`Restart the app before you start Kali: it moves the disk back from ${base}`)
-    expect((err as Error).message).not.toContain('Move it back')
+    // the clone dialog gets the base as a file to show, apart from the text
+    const { file, message } = splitFileError((err as Error).message)
+    expect(file).toBe(base)
+    expect(message).toMatch(/^qemu-img failed/)
+    expect(message).toContain(`Restart the app before you start Kali: it moves the disk back from ${base}`)
+    expect(message).not.toContain('Move it back')
     expect(holds).toEqual([['Kali', true, `Kali's disk is still at ${base}. Restart the app and it moves it back.`]])
     // the marker stays for the next start
+    expect(markers(paths.disks)).toHaveLength(1)
+    // trying again from the still-open dialog gives the hold, not "no disk yet"
+    await expect(cloneVm(runner, paths, src, 'Kali copy', true, [src])).rejects.toThrow(holds[0][2]!)
     expect(markers(paths.disks)).toHaveLength(1)
   })
 
@@ -297,6 +319,8 @@ describe('linked clone that fails and cannot undo itself', () => {
     const { runner, holds } = failingRunner(() => mkdirSync(join(src.diskPath, 'in use'), { recursive: true }))
     const err = await cloneVm(runner, paths, src, 'Kali copy', true, [src]).catch((e: Error) => e)
     expect((err as Error).message).toMatch(/Kali still works, on top of .*\.base-.*\. Restart the app to finish tidying up\./)
+    // nothing to show: the VM works, only the tidying up waits
+    expect(splitFileError((err as Error).message).file).toBeNull()
     expect(holds).toEqual([])
   })
 })
