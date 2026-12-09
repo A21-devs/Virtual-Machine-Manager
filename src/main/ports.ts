@@ -39,6 +39,8 @@ export function parseExcludedRanges(text: string): [number, number][] {
 
 /** how long one netsh answer is used. The ranges only change when WinNAT restarts or Windows does */
 const RANGES_TTL_MS = 10_000
+/** how long netsh gets before the answer is "no ranges" */
+export const NETSH_TIMEOUT_MS = 5000
 const rangesCache = new Map<'tcp' | 'udp', { at: number; ranges: Promise<[number, number][]> }>()
 
 /**
@@ -54,7 +56,7 @@ export function windowsExcludedRanges(proto: 'tcp' | 'udp', now = Date.now()): P
   // a clock that went back counts as stale
   if (hit && now >= hit.at && now - hit.at < RANGES_TTL_MS) return hit.ranges
   const ranges = new Promise<[number, number][]>((resolve) => {
-    execFile('netsh', ['int', 'ipv4', 'show', 'excludedportrange', `protocol=${proto}`], { windowsHide: true, timeout: 5000 }, (err, stdout) =>
+    execFile('netsh', ['int', 'ipv4', 'show', 'excludedportrange', `protocol=${proto}`], { windowsHide: true, timeout: NETSH_TIMEOUT_MS }, (err, stdout) =>
       resolve(err ? [] : parseExcludedRanges(stdout))
     )
   })

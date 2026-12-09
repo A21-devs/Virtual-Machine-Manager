@@ -1,6 +1,6 @@
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { parseExcludedRanges, portHeldBy, portProblem, portState, windowsExcludedRanges } from '../src/main/ports'
+import { NETSH_TIMEOUT_MS, parseExcludedRanges, portHeldBy, portProblem, portState, windowsExcludedRanges } from '../src/main/ports'
 
 const NETSH = `
 Protocol tcp Port Exclusion Ranges
@@ -35,7 +35,10 @@ describe('parseExcludedRanges', () => {
 })
 
 describe('windowsExcludedRanges', () => {
-  it('asks netsh and gets back valid ranges (or none)', async () => {
+  // windowsExcludedRanges gives netsh NETSH_TIMEOUT_MS and then answers with no ranges.
+  // The test needs more than that itself, or a slow netsh on a cold runner times out the test
+  // at the same moment the function would have fallen back (#201).
+  it('asks netsh and gets back valid ranges (or none)', { timeout: NETSH_TIMEOUT_MS * 3 }, async () => {
     const ranges = await windowsExcludedRanges('tcp')
     for (const [a, b] of ranges) {
       expect(a).toBeLessThanOrEqual(b)
