@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { validateVmName, type PortForward, type VmConfig } from '@shared/config'
+import { errorWithFile } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import type { ImgSnapshot } from './qemuImg'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
@@ -331,9 +332,13 @@ ${cfg.name} still works, on top of ${base}. Restart the app to finish tidying up
         }
         // no disk at the VM's path: a Power on now would make a blank one there
         runner.holdStarts(cfg.name, true, `${cfg.name}'s disk is still at ${base}. Restart the app and it moves it back.`)
-        throw new Error(`${why}
+        // the dialog offers Show in folder on the base
+        throw errorWithFile(
+          base,
+          `${why}
 
-${cfg.name}'s disk couldn't be moved back yet. Restart the app before you start ${cfg.name}: it moves the disk back from ${base}.`)
+${cfg.name}'s disk couldn't be moved back yet. Restart the app before you start ${cfg.name}: it moves the disk back from ${base}.`
+        )
       }
       tryRemove(marker)
       throw e
