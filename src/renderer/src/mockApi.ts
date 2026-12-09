@@ -125,8 +125,11 @@ export function installMockApi(): void {
     },
     hasSaveState: async (name) => saved.has(name),
     discardSaveState: async (name) => void saved.delete(name),
+    // a real held VM lists no profiles (its disk isn't there to read), the mock keeps them so the
+    // disabled Launch and Delete can be looked at with ?held=
     profiles: async (name) => [...(profiles[name] ?? [])],
     takeProfile: async (name, label, note) => {
+      if (holds[name]) throw new Error(holds[name])
       if (!running(name)) {
         const p: Profile = { tag: `p${Date.now().toString(36)}`, label: label.trim(), note: note.trim(), created: Date.now(), kind: 'disk', hasShot: false }
         profiles[name] = [p, ...(profiles[name] ?? [])]
@@ -150,6 +153,7 @@ export function installMockApi(): void {
         name,
         'launching',
         async () => {
+          if (holds[name]) throw new Error(holds[name])
           if (running(name) && !force) throw new Error('vm-running')
           if (running(name)) {
             emit({ name, status: 'off', pid: null, startedAt: null })
@@ -168,6 +172,7 @@ export function installMockApi(): void {
         name,
         'removing',
         async () => {
+          if (holds[name]) throw new Error(holds[name])
           await new Promise((r) => setTimeout(r, 2500))
           profiles[name] = (profiles[name] ?? []).filter((p) => p.tag !== tag)
         },
