@@ -84,8 +84,9 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
       wasOff ? 'take-disk' : 'take',
       async () => {
         await window.vmm.takeProfile(vm.name, name, noteText, anyway)
-        setLabel('')
-        setNote('')
+        // only what was saved. After a Save anyway the fields can hold something typed since
+        setLabel((cur) => (cur.trim() === name ? '' : cur))
+        setNote((cur) => (cur === noteText ? '' : cur))
       },
       wasOff ? `Saved "${name}"` : `Saved "${name}". ${vm.name} is coming back up.`,
       anyway ? undefined : () => take(name, noteText, true)
