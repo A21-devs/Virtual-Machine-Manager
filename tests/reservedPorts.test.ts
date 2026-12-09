@@ -35,7 +35,10 @@ describe('parseExcludedRanges', () => {
 })
 
 describe('windowsExcludedRanges', () => {
-  it('asks netsh and gets back valid ranges (or none)', async () => {
+  // windowsExcludedRanges gives netsh 5 s and then answers with no ranges. The test
+  // needs more than that itself, or a slow netsh on a cold runner times out the test
+  // at the same moment the function would have fallen back (#201).
+  it('asks netsh and gets back valid ranges (or none)', { timeout: 15_000 }, async () => {
     const ranges = await windowsExcludedRanges('tcp')
     for (const [a, b] of ranges) {
       expect(a).toBeLessThanOrEqual(b)
