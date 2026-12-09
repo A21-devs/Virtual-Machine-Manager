@@ -59,7 +59,12 @@ export default function Toolbar({ vm, status, busy, onNew, onStart, onPower, onS
         <Power size={ICON} /> Shut down
       </button>
       <span className="tb-sep" />
-      <button className="tb-btn" disabled={!vm || !off || held} onClick={onClone} title={!vm ? undefined : wait ?? (off ? 'Make a copy of this VM' : 'Power off to clone')}>
+      <button
+        className="tb-btn"
+        disabled={!vm || !off || held || diskHold !== null}
+        onClick={onClone}
+        title={!vm ? undefined : wait ?? diskHold ?? (off ? 'Make a copy of this VM' : 'Power off to clone')}
+      >
         <Copy size={ICON} /> Clone
       </button>
       <span className="tb-sep" />

@@ -214,7 +214,7 @@ export function installMockApi(): void {
             `qemu-img: Could not create '${disks}\\${n}.qcow2': Permission denied\n\n${name}'s disk couldn't be moved back yet. Restart the app before you start ${name}: it moves the disk back from ${base}.`
           )
         }
-        const copy ={ ...src, name: n, diskPath: `${disks}\\${n}.qcow2`, autostart: false, resumeLast: false }
+        const copy = { ...src, name: n, diskPath: `${disks}\\${n}.qcow2`, autostart: false, resumeLast: false }
         vms = [...vms, copy]
         return copy
       }),
