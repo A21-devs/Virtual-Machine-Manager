@@ -104,7 +104,7 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
         ? 'removing'
         : null
   const hint = diskHold
-    ? `Not possible until ${vm.name}'s disk is back in place. ${diskHold}`
+    ? `Not possible until its disk is back in place. ${diskHold}`
     : otherWork
       ? `${workLabel[work]}${workProfile ? ` "${workProfile.label}"` : ''} on ${vm.name}. Wait for it to finish.`
       : status === 'running' || savingSession
@@ -126,7 +126,7 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
             aria-label="Profile name"
             value={label}
             maxLength={80}
-            disabled={held}
+            disabled={held || diskHold !== null}
             onChange={(e) => setLabel(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || !canTake) return
@@ -135,7 +135,7 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
               save()
             }}
           />
-          <input placeholder="Note (optional)" aria-label="Profile note" value={note} disabled={held} onChange={(e) => setNote(e.target.value)} />
+          <input placeholder="Note (optional)" aria-label="Profile note" value={note} disabled={held || diskHold !== null} onChange={(e) => setNote(e.target.value)} />
           <button className="btn primary" disabled={!canTake} onClick={save}>
             <Camera size={14} /> {busy === 'take' || busy === 'take-disk' || (otherWork && work === 'saving') ? 'Saving…' : 'Save profile'}
           </button>
