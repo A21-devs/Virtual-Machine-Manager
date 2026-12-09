@@ -262,6 +262,9 @@ export async function cloneVm(
   // config files are per name and Windows file names ignore case
   if (library.some((o) => o.name.toLowerCase() === name.toLowerCase())) throw new Error(`A VM called "${name}" already exists`)
   needOff(runner, cfg, 'clone it')
+  // held after a failed linked clone: its disk is at the base, not missing, so not "no disk yet"
+  const hold = runner.diskHolds()[cfg.name]
+  if (hold) throw new Error(hold)
   if (!existsSync(cfg.diskPath)) throw new Error('This VM has no disk yet, there is nothing to clone')
   const target = join(paths.disks, `${name}.qcow2`)
   if (existsSync(target)) throw new Error(`${target} already exists`)

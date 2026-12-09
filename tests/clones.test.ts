@@ -142,7 +142,7 @@ describe('linked clone cut off mid-way', () => {
         return Promise.resolve()
       }
     }
-    return { isRunning: () => false, img: () => img } as unknown as VmRunner
+    return { isRunning: () => false, diskHolds: () => ({}), img: () => img } as unknown as VmRunner
   }
 
     const settle = () => new Promise((r) => setTimeout(r, 0))
@@ -277,6 +277,7 @@ describe('linked clone that fails and cannot undo itself', () => {
     }
     const runner = {
       isRunning: () => false,
+      diskHolds: () => Object.fromEntries(holds.filter(([, on]) => on).map(([n, , r]) => [n, r])),
       img: () => img,
       holdStarts: (name: string, hold: boolean, reason?: string) => holds.push([name, hold, reason])
     } as unknown as VmRunner
@@ -304,6 +305,9 @@ describe('linked clone that fails and cannot undo itself', () => {
     expect(message).not.toContain('Move it back')
     expect(holds).toEqual([['Kali', true, `Kali's disk is still at ${base}. Restart the app and it moves it back.`]])
     // the marker stays for the next start
+    expect(markers(paths.disks)).toHaveLength(1)
+    // trying again from the still-open dialog gives the hold, not "no disk yet"
+    await expect(cloneVm(runner, paths, src, 'Kali copy', true, [src])).rejects.toThrow(holds[0][2]!)
     expect(markers(paths.disks)).toHaveLength(1)
   })
 
