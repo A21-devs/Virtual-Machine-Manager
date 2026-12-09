@@ -5,6 +5,8 @@ export type ToastKind = 'ok' | 'error' | 'info'
 export interface ToastAction {
   label: string
   run: () => void
+  /** close the toast after running, for an action that must not run twice (Save anyway) */
+  closes?: boolean
 }
 export interface Toast {
   id: number
@@ -15,7 +17,8 @@ export interface Toast {
 }
 /**
  * sticky: stays until clicked even when it isn't an error, for something the user must not miss.
- * action: a button that runs without closing the toast, so the message stays to be read.
+ * action: a button that runs without closing the toast, so the message stays to be read, unless
+ * the action says it closes it.
  */
 export type PushToast = (kind: ToastKind, title: string, body?: string, opts?: { sticky?: boolean; action?: ToastAction }) => void
 
@@ -50,6 +53,7 @@ export default function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (i
                 // a click anywhere else on the toast closes it
                 e.stopPropagation()
                 t.action?.run()
+                if (t.action?.closes) dismiss(t.id)
               }}
             >
               {t.action.label}

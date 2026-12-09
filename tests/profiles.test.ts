@@ -105,6 +105,15 @@ describe('profiles of a VM that is off', () => {
     await expect(profiles.take(defaultConfig('held', paths.disks), 'x', '')).rejects.toThrow(hold)
     expect(created).toEqual([])
   })
+
+  it("doesn't turn a Save anyway into a disk-only profile when the VM turned off meanwhile", async () => {
+    const { paths, created, profiles } = fake('off')
+    const cfg = defaultConfig('cold', paths.disks)
+    mkdirSync(paths.disks, { recursive: true })
+    writeFileSync(cfg.diskPath, '')
+    await expect(profiles.take(cfg, 'x', '', true)).rejects.toThrow(/cold is off now, so there's no running session to save/)
+    expect(created).toEqual([])
+  })
 })
 
 describe('editing a profile', () => {

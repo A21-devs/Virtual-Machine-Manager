@@ -105,6 +105,21 @@ export function splitFileError(text: string): { file: string | null; message: st
   return file ? { file, message: text.slice(nl + 1) } : { file: null, message: text }
 }
 
+const NO_ROOM_PREFIX = 'no-room-to-save:'
+
+/**
+ * The free space check before saving a running session failed. It's a guess on purpose (the app
+ * can't tell how much the save really adds to the disk file), so the UI offers Save anyway.
+ */
+export function noRoomError(message: string): Error {
+  return new Error(`${NO_ROOM_PREFIX}${message}`)
+}
+
+/** the message of a noRoomError without its marker, or null for any other error text */
+export function splitNoRoom(text: string): string | null {
+  return text.startsWith(NO_ROOM_PREFIX) ? text.slice(NO_ROOM_PREFIX.length) : null
+}
+
 /**
  * Something the app put right at startup that the user should hear about, shown once as a toast.
  * error: they have to do something before a VM can start.
@@ -181,13 +196,17 @@ export interface VmmApi {
   vmWork(): Promise<VmWorkState>
   /** VMs that can't be powered on because their disk isn't back in place, with the reason */
   diskHolds(): Promise<Record<string, string>>
-  saveState(name: string): Promise<SaveStateResult>
+  /** anyway = skip the free space check, after the user saw it fail (see splitNoRoom) */
+  saveState(name: string, anyway?: boolean): Promise<SaveStateResult>
   hasSaveState(name: string): Promise<boolean>
   discardSaveState(name: string): Promise<void>
   /** named save points, newest first */
   profiles(name: string): Promise<Profile[]>
-  /** saves the running session. Errors starting with needs-guest-setup mean the guest agent is missing */
-  takeProfile(name: string, label: string, note: string): Promise<Profile>
+  /**
+   * saves the running session. Errors starting with needs-guest-setup mean the guest agent is
+   * missing. anyway = skip the free space check of a running VM, as for saveState
+   */
+  takeProfile(name: string, label: string, note: string, anyway?: boolean): Promise<Profile>
   /** rolls back to the profile and boots it. force = turn the VM off first if it's running */
   launchProfile(name: string, tag: string, force: boolean): Promise<void>
   deleteProfile(name: string, tag: string): Promise<void>

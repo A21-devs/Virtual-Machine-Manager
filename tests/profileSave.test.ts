@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig } from '@shared/config'
+import { splitNoRoom } from '@shared/ipc'
 import { dataPaths } from '../src/main/paths'
 import { Profiles } from '../src/main/profiles'
 import { COPY_HEADROOM } from '../src/main/space'
@@ -51,11 +52,20 @@ describe('saving a session profile', () => {
     const { cfg, profiles, runner, snapshotCreate } = setup('guest', 1024 ** 3)
     vi.mocked(agentHibernate).mockClear()
     // 4 GB of RAM wants about 2.5 GB free
-    await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/^Saving the running session needs about 2\.5 GB free on .+, there's 1\.0 GB\. The saved state can take up to the VM's memory \(4\.0 GB\)/)
+    const err = await profiles.take(cfg, 'work', '').catch((e: Error) => e)
+    // marked, so the Profiles tab can offer Save anyway
+    expect(splitNoRoom((err as Error).message)).toMatch(/^Saving the running session needs about 2\.5 GB free on .+, there's 1\.0 GB\. The saved state can take up to the VM's memory \(4\.0 GB\)/)
     expect(agentHibernate).not.toHaveBeenCalled()
     expect(snapshotCreate).not.toHaveBeenCalled()
     expect(runner.markExpectedExit).not.toHaveBeenCalled()
     expect(profiles.isBusy(cfg.name)).toBe(false)
+  })
+
+  it('saves anyway on a full drive when asked to', async () => {
+    const { cfg, profiles, snapshotCreate } = setup('guest', 1024 ** 3)
+    const p = await profiles.take(cfg, 'work', '', true)
+    expect(p.kind).toBe('session')
+    expect(snapshotCreate).toHaveBeenCalledWith(cfg.diskPath, p.tag)
   })
 
   it('saves when half the RAM and the headroom fit', async () => {
