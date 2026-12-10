@@ -231,6 +231,8 @@ export function installMockApi(): void {
     diskInfo: async (name) => {
       const v = vms.find((x) => x.name === name)
       const size = (v?.diskSizeGB ?? 64) * 1024 ** 3
+      // the real app finds no file at a held VM's disk path, its disk is at the .base- path
+      if (holds[name]) return { exists: false, virtualBytes: 0, actualBytes: 0, backingFile: null, snapshotCount: 0 }
       return { exists: true, virtualBytes: size, actualBytes: Math.round(size * 0.31), backingFile: null, snapshotCount: profiles[name]?.length ?? 0 }
     },
     resizeDisk: (name, sizeGB) =>

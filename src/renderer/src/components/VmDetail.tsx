@@ -126,6 +126,7 @@ export default function VmDetail(props: Props) {
             toast={props.toast}
             onDiskChanged={props.onDiskChanged}
             others={props.others}
+            diskHold={props.diskHold}
           />
         )}
         {tab === 'profiles' && <Profiles vm={vm} status={status} work={props.work} workTag={props.workTag} toast={props.toast} onNeedsSetup={props.onNeedsSetup} diskHold={props.diskHold} />}

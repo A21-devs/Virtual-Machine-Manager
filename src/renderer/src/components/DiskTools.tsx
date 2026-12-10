@@ -12,13 +12,15 @@ interface Props {
   toast: PushToast
   /** the config changed on disk (new size), the library should reload it */
   onChanged: () => void
+  /** why the VM's disk isn't at its path right now (after a failed linked clone), see diskHolds */
+  diskHold: string | null
 }
 
 const GB = 1024 ** 3
 const MAX_GB = 16384
 
 /** Size of the disk file, plus Grow and Compact. Shown on the Hardware tab once the disk exists. */
-export default function DiskTools({ vm, status, dirty, toast, onChanged }: Props) {
+export default function DiskTools({ vm, status, dirty, toast, onChanged, diskHold }: Props) {
   const [info, setInfo] = useState<DiskInfo | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
   const [grow, setGrow] = useState(vm.diskSizeGB)
@@ -39,8 +41,13 @@ export default function DiskTools({ vm, status, dirty, toast, onChanged }: Props
       })
   }, [vm.name])
 
-  // the file changes size while the VM runs, so read it again on every power change
-  useEffect(load, [load, status])
+  // the file changes size while the VM runs, so read it again on every power change. Also once
+  // a hold goes away, the disk is back at its path then
+  useEffect(load, [load, status, diskHold])
+
+  // a held VM has no file at its disk path, but it isn't a disk that hasn't been made yet: it's
+  // at the .base- path, and Power on (which would make one) is blocked. Grow and Compact refuse it too
+  if (diskHold) return <span className="warn-text disk-hold">Grow and Compact aren't possible until its disk is back in place. {diskHold}</span>
 
   if (readError) return <span className="prop-error">Couldn't read the disk file: {readError}</span>
   if (!info) return null // still loading
