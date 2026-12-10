@@ -318,7 +318,7 @@ export default function App() {
         if (room === null) throw e
         // the check is a guess and can be too strict, so the user gets the last word
         toasts.push('error', `Could not save ${name}`, `${room}\n\n${SAVE_ANYWAY_NOTE}`, {
-          action: { label: 'Save anyway', closes: true, run: () => saveVm(vm, true), vm: name, stale: staleSaveAnyway(name) }
+          action: { label: 'Save anyway', closes: true, run: () => saveVm(vm, true), vm: name, stale: staleSaveAnyway(name, room) }
         })
         return
       }

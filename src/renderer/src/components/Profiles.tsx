@@ -68,7 +68,7 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
       if (msg.startsWith('needs-guest-setup')) onNeedsSetup(msg.replace(/^needs-guest-setup:\s*/, ''))
       else if (room !== null && saveAnyway) {
         // tied to the VM's state: turned off or booted again since, the refusal no longer applies
-        const action = { label: 'Save anyway', closes: true, run: saveAnyway, vm: vm.name, stale: staleSaveAnyway(vm.name) }
+        const action = { label: 'Save anyway', closes: true, run: saveAnyway, vm: vm.name, stale: staleSaveAnyway(vm.name, room) }
         toast('error', 'Not enough free space', `${room}\n\n${SAVE_ANYWAY_NOTE}`, { action })
       }
       else toast('error', 'That did not work', room ?? msg)

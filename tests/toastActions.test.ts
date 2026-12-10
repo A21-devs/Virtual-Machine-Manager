@@ -1,21 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import type { Toast } from '../src/renderer/src/components/Toasts'
-import { dropVmActions } from '../src/renderer/src/util'
+import { SAVE_ANYWAY_NOTE, dropVmActions, staleSaveAnyway } from '../src/renderer/src/util'
 
 const run = () => undefined
 const saveAnyway = (vm: string, id: number): Toast => ({
   id,
   kind: 'error',
   title: `Could not save ${vm}`,
-  body: 'needs about 8 GB free',
-  action: { label: 'Save anyway', closes: true, run, vm, stale: `${vm} changed state since.` }
+  body: 'needs about 8 GB free\n\nThe check is an estimate',
+  action: { label: 'Save anyway', closes: true, run, vm, stale: `needs about 8 GB free\n\n${vm} was turned off since.` }
 })
 
 describe('dropping the actions offered for a VM', () => {
-  it('takes the button off and explains it under the message', () => {
+  it('takes the button off and shows the stale message instead of the old one', () => {
     const [t] = dropVmActions([saveAnyway('Kali', 1)], 'Kali')
     expect(t.action).toBeUndefined()
-    expect(t.body).toBe('needs about 8 GB free\n\nKali changed state since.')
+    // replaced, not appended: the text about Save anyway goes with the button
+    expect(t.body).toBe('needs about 8 GB free\n\nKali was turned off since.')
     expect(t.title).toBe('Could not save Kali')
   })
 
@@ -33,11 +34,19 @@ describe('dropping the actions offered for a VM', () => {
     expect(dropVmActions(items, 'Kali')).toBe(items)
   })
 
-  it('works for a toast with no body and an action with no note', () => {
-    const bare: Toast = { id: 4, kind: 'error', title: 't', action: { label: 'x', run, vm: 'Kali' } }
+  it('keeps the message when the action has no stale text', () => {
+    const plain: Toast = { id: 4, kind: 'error', title: 't', body: 'b', action: { label: 'x', run, vm: 'Kali' } }
     const noBody: Toast = { id: 5, kind: 'error', title: 't', action: { label: 'x', run, vm: 'Kali', stale: 'gone' } }
-    const [a, b] = dropVmActions([bare, noBody], 'Kali')
-    expect(a.body).toBeUndefined()
+    const [a, b] = dropVmActions([plain, noBody], 'Kali')
+    expect(a.body).toBe('b')
+    expect(a.action).toBeUndefined()
     expect(b.body).toBe('gone')
+  })
+
+  it('builds the Save anyway stale message from the space message, without the Save anyway note', () => {
+    const msg = staleSaveAnyway('Kali', "Saving needs about 9 GB free on C:\\, there's 3 GB.")
+    expect(msg).toMatch(/^Saving needs about 9 GB/)
+    expect(msg).toMatch(/Kali was turned off, paused or restarted since/)
+    expect(msg).not.toContain(SAVE_ANYWAY_NOTE)
   })
 })

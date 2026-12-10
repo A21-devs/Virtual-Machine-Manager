@@ -10,9 +10,10 @@ export interface ToastAction {
   closes?: boolean
   /**
    * the VM this action was offered for, in the power state it had then. Once that VM's state
-   * changes the button is taken off (see dropVmActions) and `stale` is added to the message
+   * changes the button is taken off (see dropVmActions)
    */
   vm?: string
+  /** the message shown instead once the button is taken off, so the missing button is explained */
   stale?: string
 }
 export interface Toast {
