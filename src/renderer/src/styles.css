@@ -182,6 +182,8 @@ button:disabled { cursor: default; }
 .prop-error { font-size: 11.5px; color: var(--bad); }
 /* clone errors can be two paragraphs (qemu-img's message, then what to do), keep the blank line between them */
 .clone-error { white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+/* sits with the other property hints, and ends with the .base- disk path */
+.disk-hold { font-size: 11.5px; overflow-wrap: anywhere; }
 .prop-control > input:not([type='checkbox']), .prop-control > select, .with-unit input {
   height: 28px; padding: 0 8px; max-width: 360px;
   background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r); outline: none;

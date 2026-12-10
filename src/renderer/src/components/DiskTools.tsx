@@ -47,7 +47,7 @@ export default function DiskTools({ vm, status, dirty, toast, onChanged, diskHol
 
   // a held VM has no file at its disk path, but it isn't a disk that hasn't been made yet: it's
   // at the .base- path, and Power on (which would make one) is blocked. Grow and Compact refuse it too
-  if (diskHold) return <span className="warn-text">Grow and Compact aren't possible until its disk is back in place. {diskHold}</span>
+  if (diskHold) return <span className="warn-text disk-hold">Grow and Compact aren't possible until its disk is back in place. {diskHold}</span>
 
   if (readError) return <span className="prop-error">Couldn't read the disk file: {readError}</span>
   if (!info) return null // still loading
