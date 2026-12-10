@@ -1,4 +1,4 @@
-﻿import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
+﻿import { app, dialog, ipcMain, nativeImage, shell, type BrowserWindow } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { dirname, isAbsolute } from 'node:path'
@@ -11,6 +11,7 @@ import { GuestSetupServer } from './guestSetup'
 import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
 import { detectAccel, findQemu, qemuVersion, showInFolderError, type DataPaths } from './paths'
 import { portState } from './ports'
+import { PREVIEW_WIDTH, PreviewCache } from './preview'
 import { Profiles } from './profiles'
 import { needSaveRoom } from './space'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from './settings'
@@ -58,8 +59,19 @@ export function registerIpc(ctx: IpcContext): Backend {
     for (const cb of workListeners) cb()
   }
   const profiles = new Profiles(paths, runner, announceWork)
+  // the live preview: a JPEG sized for the preview box instead of QEMU's full-size PNG
+  const previews = new PreviewCache((png) => {
+    const img = nativeImage.createFromBuffer(png)
+    // not something nativeImage can read, send it as it came
+    if (img.isEmpty()) return `data:image/png;base64,${png.toString('base64')}`
+    const small = img.getSize().width > PREVIEW_WIDTH ? img.resize({ width: PREVIEW_WIDTH, quality: 'good' }) : img
+    return `data:image/jpeg;base64,${small.toJPEG(80).toString('base64')}`
+  })
 
-  runner.on('state', (s) => send('vm:state', s))
+  runner.on('state', (s) => {
+    if (s.status === 'off') previews.forget(s.name)
+    send('vm:state', s)
+  })
   runner.on('crash', (c) => send('vm:crash', c))
   runner.on('holds', () => send('vm:holds', runner.diskHolds()))
 
@@ -347,7 +359,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   // the Summary tab's live screen
   ipcMain.handle('preview', async (_e, name: string): Promise<string | null> => {
     const png = await runner.screenPng(name)
-    return png ? `data:image/png;base64,${png.toString('base64')}` : null
+    return png ? previews.get(name, png) : null
   })
   // the port forward editor warns about host ports something else already has
   ipcMain.handle('portState', (_e, port: unknown, proto: unknown): Promise<PortState> | PortState =>
