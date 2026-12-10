@@ -177,10 +177,11 @@ function needOff(runner: VmRunner, cfg: VmConfig, what: string): void {
 
 /**
  * A VM held after a failed linked clone has its disk at the .base- path, not at cfg.diskPath.
- * Its disk isn't missing, so it must not go down the "no disk file yet" paths: refuse with the
- * hold's reason, the same one Power on gives.
+ * Its disk isn't missing, so it must not go down the "no disk file yet" paths (and qemu-img would
+ * only say it can't open the file): refuse with the hold's reason, the same one Power on gives.
+ * Used by the disk tools, cloneVm and Profiles.
  */
-function needDiskBack(runner: VmRunner, cfg: VmConfig): void {
+export function needDiskBack(runner: VmRunner, cfg: VmConfig): void {
   const hold = runner.diskHolds()[cfg.name]
   if (hold) throw new Error(hold)
 }
@@ -201,7 +202,8 @@ const snapshotWord = (snaps: ImgSnapshot[]) => (snaps.every((s) => s.name === QU
 export async function resizeDisk(runner: VmRunner, cfg: VmConfig, sizeGB: number): Promise<void> {
   needOff(runner, cfg, 'resize its disk')
   if (!Number.isInteger(sizeGB) || sizeGB < 1 || sizeGB > 16384) throw new Error('Pick a whole number of GB between 1 and 16384')
-  // otherwise the early return below saves the new size for a disk that does exist, at the base
+  // otherwise it takes the "no disk file yet" return below, and the IPC handler saves the new
+  // size into the config of a disk that does exist, at the base
   needDiskBack(runner, cfg)
   if (!existsSync(cfg.diskPath)) return // no disk file yet, the new size is used when it's created
   const img = runner.img()
