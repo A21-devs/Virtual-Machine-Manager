@@ -1,3 +1,5 @@
+import type { Toast } from './components/Toasts'
+
 /** Electron wraps errors from ipcMain.handle, strip that so users see the real message. */
 export const errText = (e: unknown) =>
   String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -5,6 +7,19 @@ export const errText = (e: unknown) =>
 /** under the free space message when a save of a running VM is refused, next to Save anyway */
 export const SAVE_ANYWAY_NOTE =
   "The check is an estimate and can be too strict, for example for a guest that has hibernated before. If the drive fills up during the save, the save can't be resumed."
+
+/**
+ * The toasts with every action offered for `vm` taken off, and each action's `stale` note added
+ * to its message so the missing button is explained. Same array back when nothing changes.
+ */
+export function dropVmActions(items: Toast[], vm: string): Toast[] {
+  if (!items.some((t) => t.action?.vm === vm)) return items
+  return items.map((t) => {
+    if (t.action?.vm !== vm) return t
+    const note = t.action.stale
+    return { ...t, action: undefined, body: note ? (t.body ? `${t.body}\n\n${note}` : note) : t.body }
+  })
+}
 
 /** the VMs the library shows for a filter text, in the same order */
 export const filterVms = <T extends { name: string }>(vms: T[], query: string): T[] => {
