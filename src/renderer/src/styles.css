@@ -180,6 +180,8 @@ button:disabled { cursor: default; }
 .prop-control { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .prop-hint { font-size: 11.5px; color: var(--text-3); }
 .prop-error { font-size: 11.5px; color: var(--bad); }
+/* clone errors can be two paragraphs (qemu-img's message, then what to do), keep the blank line between them */
+.clone-error { white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
 .prop-control > input:not([type='checkbox']), .prop-control > select, .with-unit input {
   height: 28px; padding: 0 8px; max-width: 360px;
   background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r); outline: none;

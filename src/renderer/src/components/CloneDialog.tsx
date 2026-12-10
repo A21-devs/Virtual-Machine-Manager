@@ -91,7 +91,7 @@ export default function CloneDialog({ source, taken, onClone, onClose }: Props) 
         </label>
       </fieldset>
       {failed && (
-        <p className="prop-error" role="alert">
+        <p className="prop-error clone-error" role="alert">
           Clone failed: {failed}
         </p>
       )}
