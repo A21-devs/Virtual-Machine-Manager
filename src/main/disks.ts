@@ -175,6 +175,16 @@ function needOff(runner: VmRunner, cfg: VmConfig, what: string): void {
   if (runner.isRunning(cfg.name)) throw new Error(`Power off ${cfg.name} before you ${what}.`)
 }
 
+/**
+ * A VM held after a failed linked clone has its disk at the .base- path, not at cfg.diskPath.
+ * Its disk isn't missing, so it must not go down the "no disk file yet" paths: refuse with the
+ * hold's reason, the same one Power on gives.
+ */
+function needDiskBack(runner: VmRunner, cfg: VmConfig): void {
+  const hold = runner.diskHolds()[cfg.name]
+  if (hold) throw new Error(hold)
+}
+
 /** tidy-up after a failure must never replace the error that caused it */
 function tryRemove(path: string): void {
   try {
@@ -191,6 +201,8 @@ const snapshotWord = (snaps: ImgSnapshot[]) => (snaps.every((s) => s.name === QU
 export async function resizeDisk(runner: VmRunner, cfg: VmConfig, sizeGB: number): Promise<void> {
   needOff(runner, cfg, 'resize its disk')
   if (!Number.isInteger(sizeGB) || sizeGB < 1 || sizeGB > 16384) throw new Error('Pick a whole number of GB between 1 and 16384')
+  // otherwise the early return below saves the new size for a disk that does exist, at the base
+  needDiskBack(runner, cfg)
   if (!existsSync(cfg.diskPath)) return // no disk file yet, the new size is used when it's created
   const img = runner.img()
   const info = await img.info(cfg.diskPath)
@@ -203,6 +215,7 @@ export async function resizeDisk(runner: VmRunner, cfg: VmConfig, sizeGB: number
 /** Rewrites the disk into a fresh file, which gives back the space the guest has freed. */
 export async function compactDisk(runner: VmRunner, cfg: VmConfig, freeAt: FreeAt = freeBytesAt): Promise<{ before: number; after: number }> {
   needOff(runner, cfg, 'compact its disk')
+  needDiskBack(runner, cfg)
   if (!existsSync(cfg.diskPath)) throw new Error('This VM has no disk file yet')
   const img = runner.img()
   const info = await img.info(cfg.diskPath)
@@ -263,8 +276,7 @@ export async function cloneVm(
   if (library.some((o) => o.name.toLowerCase() === name.toLowerCase())) throw new Error(`A VM called "${name}" already exists`)
   needOff(runner, cfg, 'clone it')
   // held after a failed linked clone: its disk is at the base, not missing, so not "no disk yet"
-  const hold = runner.diskHolds()[cfg.name]
-  if (hold) throw new Error(hold)
+  needDiskBack(runner, cfg)
   if (!existsSync(cfg.diskPath)) throw new Error('This VM has no disk yet, there is nothing to clone')
   const target = join(paths.disks, `${name}.qcow2`)
   if (existsSync(target)) throw new Error(`${target} already exists`)
