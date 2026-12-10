@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
-/** The preview box is at most 380 CSS px wide (.summary in styles.css), twice that covers a 200% display. */
-export const PREVIEW_WIDTH = 760
+/** The preview box is at most 380 CSS px wide (.summary in styles.css). 960 covers it at 250% display scaling. */
+export const PREVIEW_WIDTH = 960
 
 /** turns a full-size PNG screendump into the data URL the preview shows */
 export type PreviewScaler = (png: Buffer) => string
