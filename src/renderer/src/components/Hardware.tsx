@@ -28,6 +28,8 @@ interface Props {
   onDiskChanged: () => void
   /** the rest of the library, for the port forward notes */
   others: OtherVm[]
+  /** why the VM's disk isn't back in place, for the disk tools */
+  diskHold: string | null
 }
 
 export default function Hardware(props: Props) {
@@ -90,7 +92,7 @@ export default function Hardware(props: Props) {
             </select>
           </Row>
           <Row label="Disk file">
-            <DiskTools vm={props.vm} status={props.status} dirty={dirty} toast={props.toast} onChanged={props.onDiskChanged} />
+            <DiskTools vm={props.vm} status={props.status} dirty={dirty} toast={props.toast} onChanged={props.onDiskChanged} diskHold={props.diskHold} />
           </Row>
           <Row label="CD/DVD">
             <select value={form.iso} onChange={(e) => set('iso', e.target.value)}>
