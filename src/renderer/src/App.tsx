@@ -12,7 +12,7 @@ import Modal from './components/Modal'
 import CloneDialog from './components/CloneDialog'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
-import { SAVE_ANYWAY_NOTE, errText, fileName, filterVms, isTyping, withSnapshot, workLabel } from './util'
+import { SAVE_ANYWAY_NOTE, errText, staleSaveAnyway, fileName, filterVms, isTyping, withSnapshot, workLabel } from './util'
 
 const HISTORY = 60 // usage samples kept per VM, 2 s apart = two minutes
 
@@ -53,8 +53,18 @@ export default function App() {
   useEffect(() => {
     window.vmm.host().then(setHost)
     refresh()
-    window.vmm.states().then((all) => setStates(Object.fromEntries(all.map((s) => [s.name, s.status]))))
+    // the last status seen per VM, to tell a real change from the same status sent again
+    const seen = new Map<string, VmStatus>()
+    window.vmm.states().then((all) => {
+      for (const s of all) if (!seen.has(s.name)) seen.set(s.name, s.status)
+      setStates(Object.fromEntries(all.map((s) => [s.name, s.status])))
+    })
     const offState = window.vmm.onState((s: VmRuntimeState) => {
+      const before = seen.get(s.name) ?? 'off'
+      seen.set(s.name, s.status)
+      // Save anyway was offered for the VM as it was. Turned off, paused or booted again since,
+      // it would skip the space check for a save nobody looked at the numbers for
+      if (before !== s.status) toasts.dropActionsFor(s.name)
       setStates((cur) => ({ ...cur, [s.name]: s.status }))
       if (s.status === 'off') setUsage(({ [s.name]: _gone, ...rest }) => rest)
       if (s.status === 'off') setHibernating((cur) => (cur.has(s.name) ? new Set([...cur].filter((n) => n !== s.name)) : cur))
@@ -308,7 +318,7 @@ export default function App() {
         if (room === null) throw e
         // the check is a guess and can be too strict, so the user gets the last word
         toasts.push('error', `Could not save ${name}`, `${room}\n\n${SAVE_ANYWAY_NOTE}`, {
-          action: { label: 'Save anyway', closes: true, run: () => saveVm(vm, true) }
+          action: { label: 'Save anyway', closes: true, run: () => saveVm(vm, true), vm: name, stale: staleSaveAnyway(name) }
         })
         return
       }

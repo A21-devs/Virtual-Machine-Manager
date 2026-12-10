@@ -21,6 +21,9 @@ export function dropVmActions(items: Toast[], vm: string): Toast[] {
   })
 }
 
+/** replaces Save anyway once the VM it was offered for changes state, see dropVmActions */
+export const staleSaveAnyway = (vm: string) => `${vm} has changed state since, so Save anyway is gone. Save again to check the space again.`
+
 /** the VMs the library shows for a filter text, in the same order */
 export const filterVms = <T extends { name: string }>(vms: T[], query: string): T[] => {
   const q = query.trim().toLowerCase()

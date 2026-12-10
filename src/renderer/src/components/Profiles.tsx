@@ -3,7 +3,7 @@ import { Camera, Pencil, Play, Trash2 } from 'lucide-react'
 import type { VmConfig } from '@shared/config'
 import { splitNoRoom, type Profile, type VmStatus, type VmWork } from '@shared/ipc'
 import type { PushToast } from './Toasts'
-import { SAVE_ANYWAY_NOTE, errText, when, workLabel } from '../util'
+import { SAVE_ANYWAY_NOTE, errText, staleSaveAnyway, when, workLabel } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -66,7 +66,11 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
       const msg = errText(e)
       const room = splitNoRoom(msg)
       if (msg.startsWith('needs-guest-setup')) onNeedsSetup(msg.replace(/^needs-guest-setup:\s*/, ''))
-      else if (room !== null && saveAnyway) toast('error', 'Not enough free space', `${room}\n\n${SAVE_ANYWAY_NOTE}`, { action: { label: 'Save anyway', closes: true, run: saveAnyway } })
+      else if (room !== null && saveAnyway) {
+        // tied to the VM's state: turned off or booted again since, the refusal no longer applies
+        const action = { label: 'Save anyway', closes: true, run: saveAnyway, vm: vm.name, stale: staleSaveAnyway(vm.name) }
+        toast('error', 'Not enough free space', `${room}\n\n${SAVE_ANYWAY_NOTE}`, { action })
+      }
       else toast('error', 'That did not work', room ?? msg)
     } finally {
       setBusy(null)
