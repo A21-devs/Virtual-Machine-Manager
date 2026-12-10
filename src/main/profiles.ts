@@ -4,6 +4,7 @@ import type { VmConfig } from '@shared/config'
 import type { Profile, ProfileWork } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import { agentHibernate } from './agent'
+import { needDiskBack } from './disks'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
 import { freeBytesAt, needSaveRoom, type FreeAt } from './space'
 
@@ -73,16 +74,6 @@ export class Profiles {
     }
   }
 
-  /**
-   * A VM held because its disk isn't back (a linked clone that failed, see diskHolds) has no file
-   * at cfg.diskPath, so qemu-img would only say it can't open it. Refuse with the reason Power on
-   * gives instead.
-   */
-  private needDiskBack(cfg: VmConfig): void {
-    const hold = this.runner.diskHolds()[cfg.name]
-    if (hold) throw new Error(hold)
-  }
-
   /** true while a take/launch/remove runs for this VM. The VM can be off in the middle of one. */
   isBusy(vm: string): boolean {
     return this.busy.has(vm)
@@ -149,7 +140,7 @@ export class Profiles {
     return this.exclusive(cfg.name, 'saving', async () => {
       const clean = cleanLabel(label)
       // before the off branch, which would say the VM has no disk yet and to power it on
-      this.needDiskBack(cfg)
+      needDiskBack(this.runner, cfg)
       const status = this.runner.state(cfg.name).status
       // Save anyway was offered for a running session. Turned off since, it would quietly make a
       // disk-only profile instead, which isn't what was asked for
@@ -225,7 +216,7 @@ export class Profiles {
 
   private async launchNow(cfg: VmConfig, tag: string, force: boolean): Promise<void> {
     checkTag(tag)
-    this.needDiskBack(cfg)
+    needDiskBack(this.runner, cfg)
     if (this.runner.isRunning(cfg.name)) {
       if (!force) throw new Error('vm-running')
       this.runner.kill(cfg.name)
@@ -255,7 +246,7 @@ export class Profiles {
 
   private async removeNow(cfg: VmConfig, tag: string): Promise<void> {
     checkTag(tag)
-    this.needDiskBack(cfg)
+    needDiskBack(this.runner, cfg)
     if (this.runner.isRunning(cfg.name)) await this.runner.deleteSnapshotLive(cfg.name, tag)
     else await this.runner.img().snapshotDelete(cfg.diskPath, tag)
     const meta = this.readMeta(cfg.name)

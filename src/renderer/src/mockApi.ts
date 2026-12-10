@@ -236,6 +236,7 @@ export function installMockApi(): void {
     resizeDisk: (name, sizeGB) =>
       withWork(name, 'growing', async () => {
         if (running(name)) throw new Error(`Power off ${name} before you resize its disk.`)
+        if (holds[name]) throw new Error(holds[name])
         const v = vms.find((x) => x.name === name)
         if (v && sizeGB < v.diskSizeGB) throw new Error(`The disk is already ${v.diskSizeGB} GB. It can only grow.`)
         await new Promise((r) => setTimeout(r, 800))
@@ -245,6 +246,7 @@ export function installMockApi(): void {
     compactDisk: (name) =>
       withWork(name, 'compacting', async () => {
         if (running(name)) throw new Error(`Power off ${name} before you compact its disk.`)
+        if (holds[name]) throw new Error(holds[name])
         await new Promise((r) => setTimeout(r, 4000))
         return { before: 31 * 1024 ** 3, after: 22 * 1024 ** 3 }
       }),
