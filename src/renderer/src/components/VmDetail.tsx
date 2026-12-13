@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { validateVmName, type VmConfig } from '@shared/config'
-import type { HostInfo, VmStatus, VmUsage, VmWork } from '@shared/ipc'
+import type { DiskInfo, HostInfo, VmStatus, VmUsage, VmWork } from '@shared/ipc'
 import { extraArgsError } from '@shared/qemuArgs'
 import OsMark from './OsMark'
 import Hardware from './Hardware'
@@ -52,8 +52,26 @@ export default function VmDetail(props: Props) {
 
   const dirty = JSON.stringify(form) !== JSON.stringify(vm)
   const nameError = validateVmName(form.name)
+  // the disk file as it is now: read again when it can have changed (power, grow, a hold going away)
+  // kept with the name it was read for, so a re-read doesn't unlock the field for a moment and
+  // another VM's answer is never used
+  const [diskRead, setDiskRead] = useState<{ name: string; info: DiskInfo | null } | null>(null)
+  useEffect(() => {
+    let live = true
+    window.vmm.diskInfo(vm.name).then(
+      (info) => live && setDiskRead({ name: vm.name, info }),
+      () => live && setDiskRead({ name: vm.name, info: null })
+    )
+    return () => {
+      live = false
+    }
+  }, [vm.name, vm.diskSizeGB, status, props.diskHold])
+  const disk = diskRead?.name === vm.name ? diskRead.info : null
+  // the size is only used to make the disk file. Once there is one (or it's held at its base after a
+  // failed linked clone) Grow disk is the way to change it, and a number saved here would only be wrong
+  const sizeLocked = props.diskHold !== null || disk?.exists === true
   const diskError =
-    !Number.isInteger(form.diskSizeGB) || form.diskSizeGB < 5 || form.diskSizeGB > 16384 ? 'Pick a whole number from 5 to 16384 GB' : null
+    !sizeLocked && (!Number.isInteger(form.diskSizeGB) || form.diskSizeGB < 5 || form.diskSizeGB > 16384) ? 'Pick a whole number from 5 to 16384 GB' : null
   // Power on refuses these too, but here it's caught while typing
   const argsError = extraArgsError(form.extraArgs)
   const forwardsInvalid = form.forwards.some((_f, i) => forwardError(form.forwards, i) !== null)
@@ -120,6 +138,8 @@ export default function VmDetail(props: Props) {
             dirty={dirty}
             nameError={nameError}
             diskError={diskError}
+            sizeLocked={sizeLocked}
+            disk={disk}
             argsError={argsError}
             forwardsInvalid={forwardsInvalid}
             onSave={() => onSave(form, vm.name)}
