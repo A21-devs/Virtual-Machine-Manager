@@ -1,6 +1,6 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { VmConfig } from '@shared/config'
-import type { HostInfo, VmStatus } from '@shared/ipc'
+import type { DiskInfo, HostInfo, VmStatus } from '@shared/ipc'
 import { fileName, gb } from '../util'
 import DiskTools from './DiskTools'
 import PortForwards, { type OtherVm } from './PortForwards'
@@ -16,6 +16,10 @@ interface Props {
   dirty: boolean
   nameError: string | null
   diskError: string | null
+  /** the disk file exists or is held, so Disk size can't be changed here any more */
+  sizeLocked: boolean
+  /** the disk file as it is now, null while it's read */
+  disk: DiskInfo | null
   /** the extra QEMU arguments can't be split, see extraArgsError */
   argsError: string | null
   /** a port forward row has an error, Save stays off until it's fixed */
@@ -39,6 +43,15 @@ export default function Hardware(props: Props) {
   const set = <K extends keyof VmConfig>(k: K, v: VmConfig[K]) => setForm((f) => ({ ...f, [k]: v }))
   const maxRam = host ? Math.max(1024, Math.floor((host.totalRamMB - 2048) / 512) * 512) : 32768
   const maxCpu = host?.cpuCount ?? 16
+  // a locked field shows the size the disk really has, the config's number can be out of date
+  const realGB = props.sizeLocked && props.disk?.exists ? Math.ceil(props.disk.virtualBytes / 1024 ** 3) : null
+  const sizeHint = props.diskHold
+    ? "Can't be changed until its disk is back in place, see Disk file below"
+    : props.sizeLocked && !props.disk
+      ? "The disk file exists but its size couldn't be read, see Disk file below"
+      : props.sizeLocked
+        ? 'The disk file already exists. Grow it under Disk file below'
+      : 'Only used when the disk file is created'
 
   return (
     <div className="hardware">
@@ -73,7 +86,7 @@ export default function Hardware(props: Props) {
         </Group>
 
         <Group title="Storage">
-          <Row label="Disk size" error={diskError} msgId="hw-disk-size-msg" hint="only used when the disk file is created. Grow an existing disk below">
+          <Row label="Disk size" error={diskError} msgId="hw-disk-size-msg" hint={sizeHint}>
             <div className="with-unit">
               <input
                 type="number"
@@ -81,7 +94,8 @@ export default function Hardware(props: Props) {
                 max={16384}
                 aria-invalid={Boolean(diskError)}
                 aria-describedby="hw-disk-size-msg"
-                value={Number.isNaN(form.diskSizeGB) ? '' : form.diskSizeGB}
+                disabled={props.sizeLocked}
+                value={realGB ?? (Number.isNaN(form.diskSizeGB) ? '' : form.diskSizeGB)}
                 onChange={(e) => set('diskSizeGB', e.target.value === '' ? Number.NaN : Number(e.target.value))}
               />
               <span>GB</span>
