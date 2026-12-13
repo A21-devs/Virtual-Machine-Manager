@@ -1,11 +1,12 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { validateVmName, type PortForward, type VmConfig } from '@shared/config'
-import { errorWithFile } from '@shared/ipc'
+import { errorWithFile, type PortState } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import type { ImgSnapshot } from './qemuImg'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
 import { freeBytesAt, needRoom, type FreeAt } from './space'
+import { portState } from './ports'
 
 const GB = 1024 ** 3
 
@@ -239,18 +240,42 @@ export async function compactDisk(runner: VmRunner, cfg: VmConfig, freeAt: FreeA
   return { before: info.actualBytes, after: (await img.info(cfg.diskPath)).actualBytes }
 }
 
+/** asks whether a host port can be bound right now, see portState */
+export type PortCheck = (port: number, proto: 'tcp' | 'udp') => Promise<PortState>
+
 /**
- * The clone gets the same forwards on the next host ports no other VM uses, so both can
- * run at once. Two VMs on one host port means whichever starts second fails.
+ * where the search for a clone's host port goes on after 65535. Below it are the well-known ports
+ * (135, 139, 445 and so on), and a clone shouldn't end up on one of those without anyone picking it
  */
-export function shiftForwards(forwards: PortForward[], others: VmConfig[]): PortForward[] {
+const WRAP_PORT = 1024
+
+/** host ports to try for a forward on `from`: up to 65535, then from 1024 up to where it started */
+function* portsFrom(from: number): Generator<number> {
+  for (let p = from; p <= 65535; p++) yield p
+  for (let p = WRAP_PORT; p < from; p++) yield p
+}
+
+/**
+ * The clone gets the same forwards on the next host ports no other VM uses and nothing on
+ * this PC has taken or Windows reserves, so both can run at once and the clone's first Power
+ * on doesn't fail on a port nobody picked. Past 65535 the search goes on from 1024.
+ */
+export async function shiftForwards(forwards: PortForward[], others: VmConfig[], check: PortCheck = portState): Promise<PortForward[]> {
   const used = new Set(others.flatMap((c) => c.forwards.map((f) => `${f.proto}:${f.hostPort}`)))
-  return forwards.map((f) => {
-    let port = f.hostPort
-    while (used.has(`${f.proto}:${port}`) && port < 65535) port++
+  const out: PortForward[] = []
+  for (const f of forwards) {
+    let port: number | null = null
+    for (const p of portsFrom(f.hostPort)) {
+      if (used.has(`${f.proto}:${p}`)) continue
+      if ((await check(p, f.proto)) !== 'free') continue
+      port = p
+      break
+    }
+    if (port === null) throw new Error(`No free ${f.proto.toUpperCase()} host port is left for the clone's forward to guest port ${f.guestPort}.`)
     used.add(`${f.proto}:${port}`)
-    return { ...f, hostPort: port }
-  })
+    out.push({ ...f, hostPort: port })
+  }
+  return out
 }
 
 /**
@@ -269,7 +294,8 @@ export async function cloneVm(
   linked: boolean,
   library: VmConfig[],
   save: (copy: VmConfig) => VmConfig = (c) => c,
-  freeAt: FreeAt = freeBytesAt
+  freeAt: FreeAt = freeBytesAt,
+  checkPort: PortCheck = portState
 ): Promise<VmConfig> {
   const name = newName.trim()
   const err = validateVmName(name)
@@ -282,6 +308,8 @@ export async function cloneVm(
   if (!existsSync(cfg.diskPath)) throw new Error('This VM has no disk yet, there is nothing to clone')
   const target = join(paths.disks, `${name}.qcow2`)
   if (existsSync(target)) throw new Error(`${target} already exists`)
+  // before the copy: it asks the PC about each port, and a full copy can take minutes
+  const forwards = await shiftForwards(cfg.forwards, library, checkPort)
 
   const img = runner.img()
   let marker: string | null = null
@@ -363,7 +391,7 @@ ${cfg.name}'s disk couldn't be moved back yet. Restart the app before you start 
     // the base must never change again or both overlays break
     chmodSync(base, 0o444)
   }
-  const saved = save({ ...cfg, name, diskPath: target, forwards: shiftForwards(cfg.forwards, library), autostart: false, resumeLast: false })
+  const saved = save({ ...cfg, name, diskPath: target, forwards, autostart: false, resumeLast: false })
   if (marker) tryRemove(marker)
   return saved
 }

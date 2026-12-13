@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig, type PortForward } from '@shared/config'
-import { errorWithFile, splitFileError } from '@shared/ipc'
+import { errorWithFile, splitFileError, type PortState } from '@shared/ipc'
 import { CLONE_SUFFIX, COMPACT_SUFFIX, LINK_SUFFIX, cloneVm, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, shiftForwards } from '../src/main/disks'
 import { dataPaths } from '../src/main/paths'
 import type { VmRunner } from '../src/main/vmRunner'
@@ -12,30 +12,63 @@ import { suggestCloneName } from '../src/renderer/src/components/CloneDialog'
 const withFwd = (name: string, forwards: PortForward[]) => ({ ...defaultConfig(name, 'C:\\VMs\\disks'), forwards })
 
 describe('shiftForwards', () => {
-  it('moves each forward to the next host port no other VM uses', () => {
+  /** a PC where only the listed ports are taken or reserved */
+  const pc =
+    (taken: Record<number, PortState> = {}) =>
+    async (port: number) =>
+      taken[port] ?? 'free'
+
+  it('moves each forward to the next host port no other VM uses', async () => {
     const src = withFwd('Kali', [
       { proto: 'tcp', hostPort: 2222, guestPort: 22 },
       { proto: 'udp', hostPort: 2222, guestPort: 53 }
     ])
     const other = withFwd('Parrot', [{ proto: 'tcp', hostPort: 2223, guestPort: 22 }])
-    expect(shiftForwards(src.forwards, [src, other])).toEqual([
+    expect(await shiftForwards(src.forwards, [src, other], pc())).toEqual([
       { proto: 'tcp', hostPort: 2224, guestPort: 22 }, // 2222 is Kali's, 2223 is Parrot's
       { proto: 'udp', hostPort: 2223, guestPort: 53 } // udp 2223 is free, the tcp one doesn't count
     ])
   })
 
-  it("doesn't give two forwards of the clone the same port", () => {
+  it("doesn't give two forwards of the clone the same port", async () => {
     const src = withFwd('a', [
       { proto: 'tcp', hostPort: 8080, guestPort: 80 },
       { proto: 'tcp', hostPort: 8081, guestPort: 443 }
     ])
-    const out = shiftForwards(src.forwards, [src])
+    const out = await shiftForwards(src.forwards, [src], pc())
     expect(out.map((f) => f.hostPort)).toEqual([8082, 8083])
   })
 
-  it('leaves forwards alone when nothing else uses the port', () => {
+  it('leaves forwards alone when nothing else uses the port', async () => {
     const f: PortForward[] = [{ proto: 'tcp', hostPort: 3389, guestPort: 3389 }]
-    expect(shiftForwards(f, [])).toEqual(f)
+    expect(await shiftForwards(f, [], pc())).toEqual(f)
+  })
+
+  it('skips ports another program has open or Windows reserves', async () => {
+    const src = withFwd('Kali', [{ proto: 'tcp', hostPort: 2222, guestPort: 22 }])
+    const out = await shiftForwards(src.forwards, [src], pc({ 2223: 'in-use', 2224: 'reserved' }))
+    expect(out[0].hostPort).toBe(2225)
+  })
+
+  it('moves a forward off its own port when only the PC has it', async () => {
+    const f: PortForward[] = [{ proto: 'tcp', hostPort: 3389, guestPort: 3389 }]
+    expect((await shiftForwards(f, [], pc({ 3389: 'in-use' })))[0].hostPort).toBe(3390)
+  })
+
+  it('goes on from 1024 after 65535 instead of copying a taken port', async () => {
+    const src = withFwd('a', [{ proto: 'udp', hostPort: 65535, guestPort: 53 }])
+    const out = await shiftForwards(src.forwards, [src], pc({ 1024: 'reserved' }))
+    expect(out[0].hostPort).toBe(1025)
+  })
+
+  it('only asks the PC about ports no VM has', async () => {
+    const src = withFwd('Kali', [{ proto: 'tcp', hostPort: 2222, guestPort: 22 }])
+    const asked: number[] = []
+    await shiftForwards(src.forwards, [src], async (port) => {
+      asked.push(port)
+      return 'free'
+    })
+    expect(asked).toEqual([2223])
   })
 })
 
