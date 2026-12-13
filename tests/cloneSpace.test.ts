@@ -69,6 +69,21 @@ describe('full clone free space check', () => {
     expect(existsSync(join(paths.disks, 'Small copy.qcow2'))).toBe(true)
   })
 
+  it("checks the clone's host ports on this PC before the copy starts", async () => {
+    const src = { ...defaultConfig('Fwd', paths.disks), forwards: [{ proto: 'tcp' as const, hostPort: 2222, guestPort: 22 }] }
+    writeFileSync(src.diskPath, 'disk')
+    const { runner, converted } = fakeRunner({ 'Fwd.qcow2': { actual: 1 * GB } })
+    const asked: number[] = []
+    const copy = await cloneVm(runner, paths, src, 'Fwd copy', false, [src], (c) => c, () => 100 * GB, async (port) => {
+      // nothing copied yet when the ports are asked about
+      expect(converted).toEqual([])
+      asked.push(port)
+      return port === 2223 ? 'reserved' : 'free'
+    })
+    expect(asked).toEqual([2223, 2224])
+    expect(copy.forwards).toEqual([{ proto: 'tcp', hostPort: 2224, guestPort: 22 }])
+  })
+
   it('names the action in the message', () => {
     expect(spaceError('A full clone', 4 * GB, 1 * GB, 'C:', 'Tip.')).toBe("A full clone needs about 4.5 GB free on C:, there's 1.0 GB. Tip.")
   })
