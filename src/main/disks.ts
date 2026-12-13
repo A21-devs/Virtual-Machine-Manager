@@ -243,7 +243,10 @@ export async function compactDisk(runner: VmRunner, cfg: VmConfig, freeAt: FreeA
 /** asks whether a host port can be bound right now, see portState */
 export type PortCheck = (port: number, proto: 'tcp' | 'udp') => Promise<PortState>
 
-/** where the search for a clone's host port goes on after 65535: the first port Windows lets anyone bind without admin rights */
+/**
+ * where the search for a clone's host port goes on after 65535. Below it are the well-known ports
+ * (135, 139, 445 and so on), and a clone shouldn't end up on one of those without anyone picking it
+ */
 const WRAP_PORT = 1024
 
 /** host ports to try for a forward on `from`: up to 65535, then from 1024 up to where it started */
