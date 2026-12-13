@@ -16,6 +16,8 @@ interface Props {
   dirty: boolean
   nameError: string | null
   diskError: string | null
+  /** the extra QEMU arguments can't be split, see extraArgsError */
+  argsError: string | null
   /** a port forward row has an error, Save stays off until it's fixed */
   forwardsInvalid: boolean
   onSave: () => void
@@ -33,7 +35,7 @@ interface Props {
 }
 
 export default function Hardware(props: Props) {
-  const { form, setForm, host, locked, lockNotice, dirty, nameError, diskError, forwardsInvalid, onSave, onRevert, onDelete } = props
+  const { form, setForm, host, locked, lockNotice, dirty, nameError, diskError, argsError, forwardsInvalid, onSave, onRevert, onDelete } = props
   const set = <K extends keyof VmConfig>(k: K, v: VmConfig[K]) => setForm((f) => ({ ...f, [k]: v }))
   const maxRam = host ? Math.max(1024, Math.floor((host.totalRamMB - 2048) / 512) * 512) : 32768
   const maxCpu = host?.cpuCount ?? 16
@@ -71,13 +73,14 @@ export default function Hardware(props: Props) {
         </Group>
 
         <Group title="Storage">
-          <Row label="Disk size" error={diskError} hint="only used when the disk file is created. Grow an existing disk below">
+          <Row label="Disk size" error={diskError} msgId="hw-disk-size-msg" hint="only used when the disk file is created. Grow an existing disk below">
             <div className="with-unit">
               <input
                 type="number"
                 min={5}
                 max={16384}
                 aria-invalid={Boolean(diskError)}
+                aria-describedby="hw-disk-size-msg"
                 value={Number.isNaN(form.diskSizeGB) ? '' : form.diskSizeGB}
                 onChange={(e) => set('diskSizeGB', e.target.value === '' ? Number.NaN : Number(e.target.value))}
               />
@@ -191,8 +194,15 @@ export default function Hardware(props: Props) {
               <option value="tcg">None (TCG)</option>
             </select>
           </Row>
-          <Row label="Extra QEMU arguments">
-            <input className="mono" value={form.extraArgs} placeholder="-device intel-hda -device hda-duplex" onChange={(e) => set('extraArgs', e.target.value)} />
+          <Row label="Extra QEMU arguments" error={argsError} msgId="hw-extra-args-msg" hint='Added at the end of the QEMU command line. Put a value with spaces in double quotes, for example file="C:\My VMs\b.qcow2"'>
+            <input
+              className="mono"
+              aria-invalid={Boolean(argsError)}
+              aria-describedby="hw-extra-args-msg"
+              value={form.extraArgs}
+              placeholder="-device intel-hda -device hda-duplex"
+              onChange={(e) => set('extraArgs', e.target.value)}
+            />
           </Row>
         </Group>
       </fieldset>
@@ -205,7 +215,7 @@ export default function Hardware(props: Props) {
         <button className="btn" disabled={!dirty || locked} onClick={onRevert}>
           Revert
         </button>
-        <button className="btn primary" disabled={!dirty || Boolean(nameError) || Boolean(diskError) || forwardsInvalid || locked} onClick={onSave} title="Save (Ctrl+S)" aria-keyshortcuts="Control+S">
+        <button className="btn primary" disabled={!dirty || Boolean(nameError) || Boolean(diskError) || Boolean(argsError) || forwardsInvalid || locked} onClick={onSave} title="Save (Ctrl+S)" aria-keyshortcuts="Control+S">
           Save
         </button>
       </div>
@@ -222,13 +232,22 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Row({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactNode }) {
+/** `msgId` goes on the error or hint, for the control's aria-describedby */
+function Row({ label, hint, error, msgId, children }: { label: string; hint?: string; error?: string | null; msgId?: string; children: ReactNode }) {
   return (
     <div className="prop-row">
       <span className="prop-label">{label}</span>
       <div className="prop-control">
         {children}
-        {error ? <span className="prop-error">{error}</span> : hint ? <span className="prop-hint">{hint}</span> : null}
+        {error ? (
+          <span className="prop-error" id={msgId}>
+            {error}
+          </span>
+        ) : hint ? (
+          <span className="prop-hint" id={msgId}>
+            {hint}
+          </span>
+        ) : null}
       </div>
     </div>
   )
