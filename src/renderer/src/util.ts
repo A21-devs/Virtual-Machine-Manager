@@ -61,16 +61,23 @@ export const when = (ms: number) =>
 /** the size the guest sees, in whole GB the way the Disk size field and Grow disk count it */
 export const diskGB = (info: DiskInfo) => Math.ceil(info.virtualBytes / 1024 ** 3)
 
+/** the disk file as VmDetail last read it */
+export type DiskRead = DiskInfo | 'reading' | 'unreadable'
+
 /**
  * The Summary's Hard disk row. The size comes from the disk file when there is one: the config's
- * number is only what the file is made with, and only Grow disk keeps it in step.
- * `disk` is null while it's read or when it couldn't be, `held` when the disk isn't at its path.
+ * number is only what the file is made with, and only Grow disk keeps it in step. So it's left out
+ * while the file is read, instead of showing a number that can be the wrong one.
+ * `held`: the disk isn't at its path after a failed linked clone. Grow refuses a held VM, so the
+ * config's number is the last size it had.
  */
-export function hardDiskText(vm: VmConfig, disk: DiskInfo | null, held: boolean): string {
+export function hardDiskText(vm: VmConfig, disk: DiskRead, held: boolean): string {
   const bus = vm.diskBus.toUpperCase()
-  if (disk?.exists) return `${diskGB(disk)} GB · ${bus}`
-  if (disk && !held) return `${vm.diskSizeGB} GB, made at the first Power on · ${bus}`
-  return `${vm.diskSizeGB} GB · ${bus}`
+  if (held) return `${vm.diskSizeGB} GB · ${bus}`
+  if (disk === 'reading') return bus
+  if (disk === 'unreadable') return `Size couldn't be read · ${bus}`
+  if (disk.exists) return `${diskGB(disk)} GB · ${bus}`
+  return `${vm.diskSizeGB} GB, made at the first Power on · ${bus}`
 }
 
 /** a file size for people: 512 KB, 340 MB, 12.4 GB */

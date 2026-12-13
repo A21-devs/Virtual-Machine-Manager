@@ -10,7 +10,7 @@ import { forwardError, type OtherVm } from './PortForwards'
 import Profiles from './Profiles'
 import Sparkline from './Sparkline'
 import type { PushToast } from './Toasts'
-import { errText, fileName, gb, hardDiskText, statusLabel, workLabel } from '../util'
+import { errText, fileName, gb, hardDiskText, statusLabel, workLabel, type DiskRead } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -133,7 +133,7 @@ export default function VmDetail(props: Props) {
       </nav>
 
       <div className="tab-body">
-        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} disk={disk} />}
+        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} disk={read ? (read.info ?? 'unreadable') : 'reading'} />}
         {tab === 'hardware' && (
           <Hardware
             form={form}
@@ -179,8 +179,7 @@ function Summary({
   host: HostInfo | null
   usage: VmUsage[]
   diskHold: string | null
-  /** the disk file as VmDetail last read it, null while it's read or when it couldn't be */
-  disk: DiskInfo | null
+  disk: DiskRead
 }) {
   const [hasSave, setHasSave] = useState(false)
   const [discarding, setDiscarding] = useState(false)

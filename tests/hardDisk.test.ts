@@ -22,9 +22,15 @@ describe('hardDiskText', () => {
   it('says a disk that is made at Power on is not there yet', () => {
     expect(hardDiskText(vm, none, false)).toBe('20 GB, made at the first Power on · VIRTIO')
   })
-  it("falls back to the config while the disk is read, can't be read, or is held", () => {
-    expect(hardDiskText(vm, null, false)).toBe('20 GB · VIRTIO')
-    // a held VM has no file at its path either, but its disk does exist
+  it("leaves the size out while the disk is read, instead of showing the config's", () => {
+    expect(hardDiskText(vm, 'reading', false)).toBe('VIRTIO')
+  })
+  it("says when the disk file couldn't be read", () => {
+    expect(hardDiskText(vm, 'unreadable', false)).toBe("Size couldn't be read · VIRTIO")
+  })
+  it('uses the last known size for a held VM', () => {
+    // no file at its path, but the disk does exist, at the base
     expect(hardDiskText(vm, none, true)).toBe('20 GB · VIRTIO')
+    expect(hardDiskText(vm, 'reading', true)).toBe('20 GB · VIRTIO')
   })
 })
