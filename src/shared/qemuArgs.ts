@@ -123,23 +123,29 @@ export function buildQemuArgs(cfg: VmConfig, opts: LaunchOptions): string[] {
 export const escapeOpt = (value: string) => value.replace(/,/g, ',,')
 
 /**
- * Splits a user-typed argument string the way a shell would, without escapes: whitespace
- * outside double quotes ends an argument, and the quotes themselves are dropped. A quote can
- * start anywhere in an argument, so `file="C:\My VMs\a.qcow2",if=virtio` stays one argument.
- * An unclosed quote runs to the end of the input, see extraArgsError.
+ * Reads a user-typed argument string the way a shell would: whitespace outside double quotes
+ * ends an argument, and the quotes themselves are dropped. A quote can start anywhere in an
+ * argument, so `file="C:\My VMs\a.qcow2",if=virtio` stays one argument. `\"` is a literal
+ * quote, for kernel parameters like `acpi_osi=\"Windows 2015\"`. Any other backslash is kept
+ * as it is, so Windows paths need no escaping.
  */
-export function splitArgs(input: string): string[] {
-  const out: string[] = []
+function scanArgs(input: string): { args: string[]; unclosed: boolean } {
+  const args: string[] = []
   let cur = ''
   // `""` is an empty argument, so a token can exist with nothing in it
   let inToken = false
   let quoted = false
-  for (const ch of input) {
-    if (ch === '"') {
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]
+    if (ch === '\\' && input[i + 1] === '"') {
+      cur += '"'
+      inToken = true
+      i++
+    } else if (ch === '"') {
       quoted = !quoted
       inToken = true
     } else if (!quoted && /\s/.test(ch)) {
-      if (inToken) out.push(cur)
+      if (inToken) args.push(cur)
       cur = ''
       inToken = false
     } else {
@@ -147,12 +153,16 @@ export function splitArgs(input: string): string[] {
       inToken = true
     }
   }
-  if (inToken) out.push(cur)
-  return out
+  if (inToken) args.push(cur)
+  return { args, unclosed: quoted }
+}
+
+/** Splits a user-typed argument string, see scanArgs. An unclosed quote runs to the end, see extraArgsError. */
+export function splitArgs(input: string): string[] {
+  return scanArgs(input).args
 }
 
 /** What's wrong with an extra arguments string, or null when QEMU can be given it as is. */
 export function extraArgsError(input: string): string | null {
-  const quotes = input.split('"').length - 1
-  return quotes % 2 === 1 ? 'A double quote is never closed. Add the closing " or remove the open one.' : null
+  return scanArgs(input).unclosed ? 'A double quote is never closed. Add the closing " or remove the open one. For a quote QEMU should see, write \\".' : null
 }
