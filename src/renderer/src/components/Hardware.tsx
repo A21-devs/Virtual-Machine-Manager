@@ -200,7 +200,7 @@ export default function Hardware(props: Props) {
               aria-invalid={Boolean(argsError)}
               aria-describedby="hw-extra-args-msg"
               value={form.extraArgs}
-              placeholder="-device intel-hda -device hda-duplex"
+              placeholder="-smbios type=1,serial=VM-0001"
               onChange={(e) => set('extraArgs', e.target.value)}
             />
           </Row>
