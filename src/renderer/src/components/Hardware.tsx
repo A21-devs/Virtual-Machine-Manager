@@ -73,13 +73,14 @@ export default function Hardware(props: Props) {
         </Group>
 
         <Group title="Storage">
-          <Row label="Disk size" error={diskError} hint="only used when the disk file is created. Grow an existing disk below">
+          <Row label="Disk size" error={diskError} msgId="hw-disk-size-msg" hint="only used when the disk file is created. Grow an existing disk below">
             <div className="with-unit">
               <input
                 type="number"
                 min={5}
                 max={16384}
                 aria-invalid={Boolean(diskError)}
+                aria-describedby="hw-disk-size-msg"
                 value={Number.isNaN(form.diskSizeGB) ? '' : form.diskSizeGB}
                 onChange={(e) => set('diskSizeGB', e.target.value === '' ? Number.NaN : Number(e.target.value))}
               />
@@ -193,10 +194,11 @@ export default function Hardware(props: Props) {
               <option value="tcg">None (TCG)</option>
             </select>
           </Row>
-          <Row label="Extra QEMU arguments" error={argsError} hint='Added at the end of the QEMU command line. Put a value with spaces in double quotes, for example file="C:\My VMs\b.qcow2"'>
+          <Row label="Extra QEMU arguments" error={argsError} msgId="hw-extra-args-msg" hint='Added at the end of the QEMU command line. Put a value with spaces in double quotes, for example file="C:\My VMs\b.qcow2"'>
             <input
               className="mono"
               aria-invalid={Boolean(argsError)}
+              aria-describedby="hw-extra-args-msg"
               value={form.extraArgs}
               placeholder="-device intel-hda -device hda-duplex"
               onChange={(e) => set('extraArgs', e.target.value)}
@@ -230,13 +232,22 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Row({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactNode }) {
+/** `msgId` goes on the error or hint, for the control's aria-describedby */
+function Row({ label, hint, error, msgId, children }: { label: string; hint?: string; error?: string | null; msgId?: string; children: ReactNode }) {
   return (
     <div className="prop-row">
       <span className="prop-label">{label}</span>
       <div className="prop-control">
         {children}
-        {error ? <span className="prop-error">{error}</span> : hint ? <span className="prop-hint">{hint}</span> : null}
+        {error ? (
+          <span className="prop-error" id={msgId}>
+            {error}
+          </span>
+        ) : hint ? (
+          <span className="prop-hint" id={msgId}>
+            {hint}
+          </span>
+        ) : null}
       </div>
     </div>
   )
