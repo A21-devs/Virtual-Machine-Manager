@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { validateVmName, type VmConfig } from '@shared/config'
 import type { HostInfo, VmStatus, VmUsage, VmWork } from '@shared/ipc'
+import { extraArgsError } from '@shared/qemuArgs'
 import OsMark from './OsMark'
 import Hardware from './Hardware'
 import LogView from './LogView'
@@ -53,11 +54,13 @@ export default function VmDetail(props: Props) {
   const nameError = validateVmName(form.name)
   const diskError =
     !Number.isInteger(form.diskSizeGB) || form.diskSizeGB < 5 || form.diskSizeGB > 16384 ? 'Pick a whole number from 5 to 16384 GB' : null
+  // Power on refuses these too, but here it's caught while typing
+  const argsError = extraArgsError(form.extraArgs)
   const forwardsInvalid = form.forwards.some((_f, i) => forwardError(form.forwards, i) !== null)
   // a profile operation can run while the VM is off (a disk-only save, a launch rolling back), save and delete wait for it
   const locked = status !== 'off' || work !== null
   // same rule as the Save button on the Hardware tab
-  const canSave = dirty && !nameError && !diskError && !forwardsInvalid && !locked
+  const canSave = dirty && !nameError && !diskError && !argsError && !forwardsInvalid && !locked
 
   // Ctrl+S saves the hardware form from any tab
   const save = useRef(() => {})
@@ -117,6 +120,7 @@ export default function VmDetail(props: Props) {
             dirty={dirty}
             nameError={nameError}
             diskError={diskError}
+            argsError={argsError}
             forwardsInvalid={forwardsInvalid}
             onSave={() => onSave(form, vm.name)}
             onRevert={() => setForm(vm)}
