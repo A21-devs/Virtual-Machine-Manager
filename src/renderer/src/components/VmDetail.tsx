@@ -70,6 +70,10 @@ export default function VmDetail(props: Props) {
   // the size is only used to make the disk file. Once there is one (or it's held at its base after a
   // failed linked clone) Grow disk is the way to change it, and a number saved here would only be wrong
   const sizeLocked = props.diskHold !== null || disk?.exists === true
+  // a size typed before the disk info came back would otherwise still be saved
+  useEffect(() => {
+    if (sizeLocked) setForm((f) => (f.diskSizeGB === vm.diskSizeGB ? f : { ...f, diskSizeGB: vm.diskSizeGB }))
+  }, [sizeLocked, vm.diskSizeGB])
   const diskError =
     !sizeLocked && (!Number.isInteger(form.diskSizeGB) || form.diskSizeGB < 5 || form.diskSizeGB > 16384) ? 'Pick a whole number from 5 to 16384 GB' : null
   // Power on refuses these too, but here it's caught while typing
