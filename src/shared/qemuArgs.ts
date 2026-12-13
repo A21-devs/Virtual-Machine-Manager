@@ -122,11 +122,37 @@ export function buildQemuArgs(cfg: VmConfig, opts: LaunchOptions): string[] {
 /** QEMU option values are comma separated, a literal comma is written as two. */
 export const escapeOpt = (value: string) => value.replace(/,/g, ',,')
 
-/** Splits a user-typed argument string, keeping "quoted parts" together. */
+/**
+ * Splits a user-typed argument string the way a shell would, without escapes: whitespace
+ * outside double quotes ends an argument, and the quotes themselves are dropped. A quote can
+ * start anywhere in an argument, so `file="C:\My VMs\a.qcow2",if=virtio` stays one argument.
+ * An unclosed quote runs to the end of the input, see extraArgsError.
+ */
 export function splitArgs(input: string): string[] {
   const out: string[] = []
-  const re = /"([^"]*)"|(\S+)/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(input)) !== null) out.push(m[1] ?? m[2])
+  let cur = ''
+  // `""` is an empty argument, so a token can exist with nothing in it
+  let inToken = false
+  let quoted = false
+  for (const ch of input) {
+    if (ch === '"') {
+      quoted = !quoted
+      inToken = true
+    } else if (!quoted && /\s/.test(ch)) {
+      if (inToken) out.push(cur)
+      cur = ''
+      inToken = false
+    } else {
+      cur += ch
+      inToken = true
+    }
+  }
+  if (inToken) out.push(cur)
   return out
+}
+
+/** What's wrong with an extra arguments string, or null when QEMU can be given it as is. */
+export function extraArgsError(input: string): string | null {
+  const quotes = input.split('"').length - 1
+  return quotes % 2 === 1 ? 'A double quote is never closed. Add the closing " or remove the open one.' : null
 }

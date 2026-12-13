@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultConfig, type VmConfig } from '@shared/config'
-import { buildQemuArgs, splitArgs, type LaunchOptions } from '@shared/qemuArgs'
+import { buildQemuArgs, extraArgsError, splitArgs, type LaunchOptions } from '@shared/qemuArgs'
 
 const base = (over: Partial<VmConfig> = {}): VmConfig => ({ ...defaultConfig('test', 'C:\\VMs\\disks'), ...over })
 const opts = (over: Partial<LaunchOptions> = {}): LaunchOptions => ({
@@ -104,5 +104,27 @@ describe('splitArgs', () => {
   })
   it('handles empty input', () => {
     expect(splitArgs('   ')).toEqual([])
+  })
+  it('keeps a quote inside an option value in the same argument', () => {
+    expect(splitArgs('-drive file="C:\\a b.qcow2",if=virtio')).toEqual(['-drive', 'file=C:\\a b.qcow2,if=virtio'])
+  })
+  it('splits quoted arguments next to each other', () => {
+    expect(splitArgs('"-device" "virtio-net"')).toEqual(['-device', 'virtio-net'])
+  })
+  it('keeps an empty quoted argument', () => {
+    expect(splitArgs('-append ""')).toEqual(['-append', ''])
+  })
+  it('treats tabs and line breaks as spaces', () => {
+    expect(splitArgs('-m\t512\n -snapshot')).toEqual(['-m', '512', '-snapshot'])
+  })
+})
+
+describe('extraArgsError', () => {
+  it('accepts balanced quotes', () => {
+    expect(extraArgsError('-drive file="C:\\a b.qcow2",if=virtio')).toBeNull()
+    expect(extraArgsError('')).toBeNull()
+  })
+  it('names an unclosed quote', () => {
+    expect(extraArgsError('-drive file="C:\\a b.qcow2,if=virtio')).toMatch(/never closed/)
   })
 })
