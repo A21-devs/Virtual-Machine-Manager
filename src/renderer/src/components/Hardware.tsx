@@ -47,8 +47,10 @@ export default function Hardware(props: Props) {
   const realGB = props.sizeLocked && props.disk?.exists ? Math.ceil(props.disk.virtualBytes / 1024 ** 3) : null
   const sizeHint = props.diskHold
     ? "Can't be changed until its disk is back in place, see Disk file below"
-    : props.sizeLocked
-      ? 'The disk file already exists. Grow it under Disk file below'
+    : props.sizeLocked && !props.disk
+      ? "The disk file exists but its size couldn't be read, see Disk file below"
+      : props.sizeLocked
+        ? 'The disk file already exists. Grow it under Disk file below'
       : 'Only used when the disk file is created'
 
   return (

@@ -54,22 +54,24 @@ export default function VmDetail(props: Props) {
   const nameError = validateVmName(form.name)
   // the disk file as it is now: read again when it can have changed (power, grow, a hold going away)
   // kept with the name it was read for, so a re-read doesn't unlock the field for a moment and
-  // another VM's answer is never used
-  const [diskRead, setDiskRead] = useState<{ name: string; info: DiskInfo | null } | null>(null)
+  // another VM's answer is never used. `failed`: diskInfo only throws when there is a file
+  // (qemu-img couldn't read it), so that counts as a disk that exists
+  const [diskRead, setDiskRead] = useState<{ name: string; info: DiskInfo | null; failed: boolean } | null>(null)
   useEffect(() => {
     let live = true
     window.vmm.diskInfo(vm.name).then(
-      (info) => live && setDiskRead({ name: vm.name, info }),
-      () => live && setDiskRead({ name: vm.name, info: null })
+      (info) => live && setDiskRead({ name: vm.name, info, failed: false }),
+      () => live && setDiskRead({ name: vm.name, info: null, failed: true })
     )
     return () => {
       live = false
     }
   }, [vm.name, vm.diskSizeGB, status, props.diskHold])
-  const disk = diskRead?.name === vm.name ? diskRead.info : null
+  const read = diskRead?.name === vm.name ? diskRead : null
+  const disk = read?.info ?? null
   // the size is only used to make the disk file. Once there is one (or it's held at its base after a
   // failed linked clone) Grow disk is the way to change it, and a number saved here would only be wrong
-  const sizeLocked = props.diskHold !== null || disk?.exists === true
+  const sizeLocked = props.diskHold !== null || disk?.exists === true || read?.failed === true
   // a size typed before the disk info came back would otherwise still be saved
   useEffect(() => {
     if (sizeLocked) setForm((f) => (f.diskSizeGB === vm.diskSizeGB ? f : { ...f, diskSizeGB: vm.diskSizeGB }))
