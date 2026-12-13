@@ -93,6 +93,7 @@ describe('buildQemuArgs', () => {
   })
 
   it('appends extra args last', () => {
+    // the same example as the field's placeholder
     const args = buildQemuArgs(base({ extraArgs: '-smbios type=1,serial=VM-0001' }), opts())
     expect(args.slice(-2)).toEqual(['-smbios', 'type=1,serial=VM-0001'])
   })
