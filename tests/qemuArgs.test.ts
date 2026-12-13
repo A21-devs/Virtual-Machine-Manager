@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultConfig, type VmConfig } from '@shared/config'
-import { buildQemuArgs, splitArgs, type LaunchOptions } from '@shared/qemuArgs'
+import { buildQemuArgs, extraArgsError, splitArgs, type LaunchOptions } from '@shared/qemuArgs'
 
 const base = (over: Partial<VmConfig> = {}): VmConfig => ({ ...defaultConfig('test', 'C:\\VMs\\disks'), ...over })
 const opts = (over: Partial<LaunchOptions> = {}): LaunchOptions => ({
@@ -104,5 +104,37 @@ describe('splitArgs', () => {
   })
   it('handles empty input', () => {
     expect(splitArgs('   ')).toEqual([])
+  })
+  it('keeps a quote inside an option value in the same argument', () => {
+    expect(splitArgs('-drive file="C:\\a b.qcow2",if=virtio')).toEqual(['-drive', 'file=C:\\a b.qcow2,if=virtio'])
+  })
+  it('splits quoted arguments next to each other', () => {
+    expect(splitArgs('"-device" "virtio-net"')).toEqual(['-device', 'virtio-net'])
+  })
+  it('keeps an empty quoted argument', () => {
+    expect(splitArgs('-append ""')).toEqual(['-append', ''])
+  })
+  it('gives a literal quote for \" and keeps other backslashes', () => {
+    expect(splitArgs('-append "quiet acpi_osi=\\"Windows 2015\\""')).toEqual(['-append', 'quiet acpi_osi="Windows 2015"'])
+    expect(splitArgs('-append acpi_osi=\\"Windows')).toEqual(['-append', 'acpi_osi="Windows'])
+    expect(splitArgs('-L C:\\qemu\\share')).toEqual(['-L', 'C:\\qemu\\share'])
+  })
+  it('treats tabs and line breaks as spaces', () => {
+    expect(splitArgs('-m\t512\n -snapshot')).toEqual(['-m', '512', '-snapshot'])
+  })
+})
+
+describe('extraArgsError', () => {
+  it('accepts balanced quotes', () => {
+    expect(extraArgsError('-drive file="C:\\a b.qcow2",if=virtio')).toBeNull()
+    expect(extraArgsError('')).toBeNull()
+  })
+  it('names an unclosed quote', () => {
+    expect(extraArgsError('-drive file="C:\\a b.qcow2,if=virtio')).toMatch(/never closed/)
+  })
+  it('does not count an escaped quote as an open one', () => {
+    expect(extraArgsError('-append acpi_osi=\\"Linux')).toBeNull()
+    // a folder path ending in a backslash before its closing quote reads as an escape, and is reported
+    expect(extraArgsError('-L "C:\\qemu share\\"')).toMatch(/never closed/)
   })
 })

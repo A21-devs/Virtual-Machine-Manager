@@ -6,7 +6,7 @@ import { constants, setPriority, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import type { PortForward, VmConfig } from '@shared/config'
-import { buildQemuArgs } from '@shared/qemuArgs'
+import { buildQemuArgs, extraArgsError } from '@shared/qemuArgs'
 import type { VmRuntimeState, VmStatus } from '@shared/ipc'
 import { portHeldBy, portProblem, portState } from './ports'
 import { QmpClient } from './qmp'
@@ -154,6 +154,9 @@ export class VmRunner extends EventEmitter {
     if (this.running.has(cfg.name)) throw new Error(`${cfg.name} is already running`)
     const held = this.held.get(cfg.name)
     if (held) throw new Error(held[0])
+    // a config saved before the form checked this, or edited by hand. QEMU would get a half-split argument
+    const argsError = extraArgsError(cfg.extraArgs)
+    if (argsError) throw new Error(`Check the extra QEMU arguments in the Hardware tab. ${argsError}`)
     const qemu = this.qemu()
     if (!qemu) throw new Error(NO_QEMU)
 

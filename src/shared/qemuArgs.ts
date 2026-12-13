@@ -122,11 +122,47 @@ export function buildQemuArgs(cfg: VmConfig, opts: LaunchOptions): string[] {
 /** QEMU option values are comma separated, a literal comma is written as two. */
 export const escapeOpt = (value: string) => value.replace(/,/g, ',,')
 
-/** Splits a user-typed argument string, keeping "quoted parts" together. */
+/**
+ * Reads a user-typed argument string the way a shell would: whitespace outside double quotes
+ * ends an argument, and the quotes themselves are dropped. A quote can start anywhere in an
+ * argument, so `file="C:\My VMs\a.qcow2",if=virtio` stays one argument. `\"` is a literal
+ * quote, for kernel parameters like `acpi_osi=\"Windows 2015\"`. Any other backslash is kept
+ * as it is, so Windows paths need no escaping.
+ */
+function scanArgs(input: string): { args: string[]; unclosed: boolean } {
+  const args: string[] = []
+  let cur = ''
+  // `""` is an empty argument, so a token can exist with nothing in it
+  let inToken = false
+  let quoted = false
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]
+    if (ch === '\\' && input[i + 1] === '"') {
+      cur += '"'
+      inToken = true
+      i++
+    } else if (ch === '"') {
+      quoted = !quoted
+      inToken = true
+    } else if (!quoted && /\s/.test(ch)) {
+      if (inToken) args.push(cur)
+      cur = ''
+      inToken = false
+    } else {
+      cur += ch
+      inToken = true
+    }
+  }
+  if (inToken) args.push(cur)
+  return { args, unclosed: quoted }
+}
+
+/** Splits a user-typed argument string, see scanArgs. An unclosed quote runs to the end, see extraArgsError. */
 export function splitArgs(input: string): string[] {
-  const out: string[] = []
-  const re = /"([^"]*)"|(\S+)/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(input)) !== null) out.push(m[1] ?? m[2])
-  return out
+  return scanArgs(input).args
+}
+
+/** What's wrong with an extra arguments string, or null when QEMU can be given it as is. */
+export function extraArgsError(input: string): string | null {
+  return scanArgs(input).unclosed ? 'A double quote is never closed. Add the closing " or remove the open one. For a quote QEMU should see, write \\".' : null
 }
