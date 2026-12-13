@@ -1,7 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { VmConfig } from '@shared/config'
 import type { DiskInfo, HostInfo, VmStatus } from '@shared/ipc'
-import { fileName, gb } from '../util'
+import { diskGB, fileName, gb } from '../util'
 import DiskTools from './DiskTools'
 import PortForwards, { type OtherVm } from './PortForwards'
 import type { PushToast } from './Toasts'
@@ -44,7 +44,7 @@ export default function Hardware(props: Props) {
   const maxRam = host ? Math.max(1024, Math.floor((host.totalRamMB - 2048) / 512) * 512) : 32768
   const maxCpu = host?.cpuCount ?? 16
   // a locked field shows the size the disk really has, the config's number can be out of date
-  const realGB = props.sizeLocked && props.disk?.exists ? Math.ceil(props.disk.virtualBytes / 1024 ** 3) : null
+  const realGB = props.sizeLocked && props.disk?.exists ? diskGB(props.disk) : null
   const sizeHint = props.diskHold
     ? "Can't be changed until its disk is back in place, see Disk file below"
     : props.sizeLocked && !props.disk

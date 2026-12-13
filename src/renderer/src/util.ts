@@ -1,3 +1,4 @@
+import type { DiskInfo } from '@shared/ipc'
 import type { Toast } from './components/Toasts'
 
 /** Electron wraps errors from ipcMain.handle, strip that so users see the real message. */
@@ -55,6 +56,9 @@ export { workLabel } from '@shared/ipc'
 
 export const when = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** the size the guest sees, in whole GB the way the Disk size field and Grow disk count it */
+export const diskGB = (info: DiskInfo) => Math.ceil(info.virtualBytes / 1024 ** 3)
 
 /** a file size for people: 512 KB, 340 MB, 12.4 GB */
 export const bytes = (n: number) => {

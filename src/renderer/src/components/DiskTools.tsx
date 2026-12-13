@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { VmConfig } from '@shared/config'
 import type { DiskInfo, VmStatus } from '@shared/ipc'
 import type { PushToast } from './Toasts'
-import { bytes, errText, fileName } from '../util'
+import { bytes, diskGB, errText, fileName } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -16,7 +16,6 @@ interface Props {
   diskHold: string | null
 }
 
-const GB = 1024 ** 3
 const MAX_GB = 16384
 
 /** Size of the disk file, plus Grow and Compact. Shown on the Hardware tab once the disk exists. */
@@ -33,7 +32,7 @@ export default function DiskTools({ vm, status, dirty, toast, onChanged, diskHol
       .then((i) => {
         setInfo(i)
         setReadError(null)
-        if (i.exists) setGrow(Math.ceil(i.virtualBytes / GB))
+        if (i.exists) setGrow(diskGB(i))
       })
       .catch((e) => {
         setInfo(null)
@@ -53,7 +52,7 @@ export default function DiskTools({ vm, status, dirty, toast, onChanged, diskHol
   if (!info) return null // still loading
   if (!info.exists) return <span className="prop-hint">The disk file is made the first time the VM is powered on.</span>
 
-  const current = Math.ceil(info.virtualBytes / GB)
+  const current = diskGB(info)
   const canGrow = Number.isInteger(grow) && grow > current && grow <= MAX_GB
 
   async function run(kind: 'grow' | 'compact', fn: () => Promise<[string, string?]>) {
