@@ -1,3 +1,5 @@
+import type { VmConfig } from '@shared/config'
+import type { DiskInfo } from '@shared/ipc'
 import type { Toast } from './components/Toasts'
 
 /** Electron wraps errors from ipcMain.handle, strip that so users see the real message. */
@@ -55,6 +57,28 @@ export { workLabel } from '@shared/ipc'
 
 export const when = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** the size the guest sees, in whole GB the way the Disk size field and Grow disk count it */
+export const diskGB = (info: DiskInfo) => Math.ceil(info.virtualBytes / 1024 ** 3)
+
+/** the disk file as VmDetail last read it */
+export type DiskRead = DiskInfo | 'reading' | 'unreadable'
+
+/**
+ * The Summary's Hard disk row. The size comes from the disk file when there is one: the config's
+ * number is only what the file is made with, and only Grow disk keeps it in step. So it's left out
+ * while the file is read, instead of showing a number that can be the wrong one.
+ * `held`: the disk isn't at its path after a failed linked clone. Grow refuses a held VM, so the
+ * config's number is the last size it had.
+ */
+export function hardDiskText(vm: VmConfig, disk: DiskRead, held: boolean): string {
+  const bus = vm.diskBus.toUpperCase()
+  if (held) return `${vm.diskSizeGB} GB · ${bus}`
+  if (disk === 'reading') return bus
+  if (disk === 'unreadable') return `Size couldn't be read · ${bus}`
+  if (disk.exists) return `${diskGB(disk)} GB · ${bus}`
+  return `${vm.diskSizeGB} GB, made at the first Power on · ${bus}`
+}
 
 /** a file size for people: 512 KB, 340 MB, 12.4 GB */
 export const bytes = (n: number) => {

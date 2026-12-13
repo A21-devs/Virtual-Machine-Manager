@@ -10,7 +10,7 @@ import { forwardError, type OtherVm } from './PortForwards'
 import Profiles from './Profiles'
 import Sparkline from './Sparkline'
 import type { PushToast } from './Toasts'
-import { errText, fileName, gb, statusLabel, workLabel } from '../util'
+import { errText, fileName, gb, hardDiskText, statusLabel, workLabel, type DiskRead } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -133,7 +133,7 @@ export default function VmDetail(props: Props) {
       </nav>
 
       <div className="tab-body">
-        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} />}
+        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} disk={read ? (read.info ?? 'unreadable') : 'reading'} />}
         {tab === 'hardware' && (
           <Hardware
             form={form}
@@ -166,7 +166,21 @@ export default function VmDetail(props: Props) {
   )
 }
 
-function Summary({ vm, status, host, usage, diskHold }: { vm: VmConfig; status: VmStatus; host: HostInfo | null; usage: VmUsage[]; diskHold: string | null }) {
+function Summary({
+  vm,
+  status,
+  host,
+  usage,
+  diskHold,
+  disk
+}: {
+  vm: VmConfig
+  status: VmStatus
+  host: HostInfo | null
+  usage: VmUsage[]
+  diskHold: string | null
+  disk: DiskRead
+}) {
   const [hasSave, setHasSave] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [discardError, setDiscardError] = useState<string | null>(null)
@@ -198,7 +212,7 @@ function Summary({ vm, status, host, usage, diskHold }: { vm: VmConfig; status: 
     ['Guest OS', vm.os === 'linux' ? 'Linux' : vm.os === 'windows' ? 'Windows' : 'Other'],
     ['Processors', `${vm.cpus} cores`],
     ['Memory', gb(vm.ramMB)],
-    ['Hard disk', `${vm.diskSizeGB} GB · ${vm.diskBus.toUpperCase()}`],
+    ['Hard disk', hardDiskText(vm, disk, diskHold !== null)],
     [
       'CD/DVD',
       vm.iso ? (
