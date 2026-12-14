@@ -2,7 +2,7 @@ import { existsSync, readdirSync, rmSync, statSync, watch } from 'node:fs'
 import { copyFile, rename, rm } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { VmConfig } from '@shared/config'
-import { driveOf, freeBytesAt, sizeOrZero, spaceError, type FreeAt } from './space'
+import { driveOf, freeBytesAt, pendingOn, sizeOrZero, spaceError, trackCopy, type FreeAt } from './space'
 
 /**
  * Adds an ISO the user dropped on the window. reference: use it where it is.
@@ -40,27 +40,24 @@ export async function importIso(src: string, isosDir: string, mode: 'copy' | 're
   }
   checkRoom(src, size, target, freeAt)
   const key = target.toLowerCase()
-  const done = copyInto(src, target).finally(() => copying.delete(key))
+  const done = trackCopy(`${target}${COPY_SUFFIX}`, size, () => copyInto(src, target)).finally(() => copying.delete(key))
   copying.set(key, { src, size, done })
   return done
 }
 
 /**
- * Throws when the drive can't take the copy. Copies already running to the same drive still
- * need what they haven't written yet, so that doesn't count as free. Windows' CopyFile can size
- * the target up front, then that's 0 and the drive's free space already counts the whole file.
- * A leftover .vmm-copy at the same name is overwritten, so it does count as free.
+ * Throws when the drive can't take the copy. Other copies already running to the same drive
+ * (another ISO, a clone, a compact) still need what they haven't written yet, so that doesn't
+ * count as free, see pendingOn. A leftover .vmm-copy at the same name is overwritten, so it
+ * does count as free.
  */
 function checkRoom(src: string, size: number, target: string, freeAt: FreeAt): void {
   const part = `${target}${COPY_SUFFIX}`
   const free = freeAt(part)
   if (free === null) return
   const drive = driveOf(target)
-  let pending = 0
-  for (const [key, c] of copying) {
-    if (driveOf(key).toLowerCase() === drive.toLowerCase()) pending += Math.max(0, c.size - sizeOrZero(`${key}${COPY_SUFFIX}`))
-  }
-  const tip = pending > 0 ? 'Another ISO is still being copied there. Wait for it, free up some space, or use this ISO where it is.' : 'Free up some space, or use the ISO where it is.'
+  const pending = pendingOn(drive, part)
+  const tip = pending > 0 ? 'Another copy is still running there. Wait for it, free up some space, or use this ISO where it is.' : 'Free up some space, or use the ISO where it is.'
   const err = spaceError(`Copying ${basename(src)}`, size, Math.max(0, free + sizeOrZero(part) - pending), drive, tip)
   if (err) throw new Error(err)
 }
@@ -71,7 +68,7 @@ function checkRoom(src: string, size: number, target: string, freeAt: FreeAt): v
  */
 export const COPY_SUFFIX = '.vmm-copy'
 
-/** copies running right now, by lowercased target path */
+/** ISO copies running right now, by lowercased target path, so the same file dropped twice waits for the first */
 const copying = new Map<string, { src: string; size: number; done: Promise<string> }>()
 
 async function copyInto(src: string, target: string): Promise<string> {

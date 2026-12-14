@@ -5,7 +5,7 @@ import { errorWithFile, type PortState } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import type { ImgSnapshot } from './qemuImg'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
-import { freeBytesAt, needRoom, type FreeAt } from './space'
+import { freeBytesAt, needRoom, trackCopy, type FreeAt } from './space'
 import { portState } from './ports'
 
 const GB = 1024 ** 3
@@ -229,7 +229,7 @@ export async function compactDisk(runner: VmRunner, cfg: VmConfig, freeAt: FreeA
   needRoom('Compacting', info.actualBytes, tmp, freeAt)
   try {
     // convert overwrites a leftover from a compact that was cut off
-    await img.convert(cfg.diskPath, tmp)
+    await trackCopy(tmp, info.actualBytes, () => img.convert(cfg.diskPath, tmp))
     // one rename that replaces the disk. With two (disk -> .old, tmp -> disk) a crash in between
     // leaves no file at diskPath, and the next Power on would create a blank disk there
     renameSync(tmp, cfg.diskPath)
@@ -325,7 +325,7 @@ export async function cloneVm(
     needRoom('A full clone', info.actualBytes + base, part, freeAt, tip)
     try {
       // convert overwrites a leftover from a clone that was cut off
-      await img.convert(cfg.diskPath, part)
+      await trackCopy(part, info.actualBytes + base, () => img.convert(cfg.diskPath, part))
       renameSync(part, target)
     } catch (e) {
       tryRemove(part) // don't leave a half-written disk that blocks the next try
