@@ -130,7 +130,12 @@ async function shutDownFromTray(name: string): Promise<void> {
 /** same checks as Shut down, and only a VM that is still paused gets 'cont' */
 async function resumeFromTray(name: string): Promise<void> {
   if (!backend || backend.vmWork()[name] || backend.runner.state(name).status !== 'paused') return
-  await backend.runner.resume(name).catch(() => undefined)
+  try {
+    await backend.runner.resume(name)
+  } catch (e) {
+    // the window is most likely hidden, so the tray says it didn't work
+    tray?.displayBalloon({ title: `Couldn't resume ${name}`, content: e instanceof Error ? e.message : String(e), noSound: true })
+  }
 }
 
 // the first time the window goes to the tray in a run, say where it went. On Windows 11 a new
