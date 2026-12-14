@@ -7,6 +7,7 @@ import { workText, type AppSettings, type DiskInfo, type DiskWork, type HostInfo
 import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk, samePath } from './disks'
 import { runAutostart } from './autostart'
+import { watchHibernate } from './saveWatch'
 import { GuestSetupServer } from './guestSetup'
 import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
 import { detectAccel, findQemu, qemuVersion, showInFolderError, type DataPaths } from './paths'
@@ -310,6 +311,9 @@ export function registerIpc(ctx: IpcContext): Backend {
       return { method: 'needs-setup', reason: e instanceof Error ? e.message : String(e) }
     }
     runner.markExpectedExit(name)
+    // the renderer shows it as saving until it hears how it ended. A Force off before the guest
+    // is done leaves a half-written image the guest throws away, that mustn't look like a save
+    void watchHibernate(runner, name, (end) => send('vm:hibernate-end', end))
     return { method: 'hibernate' }
   })
 

@@ -70,6 +70,15 @@ export type PowerAction = 'pause' | 'resume' | 'reset' | 'shutdown' | 'kill'
  */
 export type SaveStateResult = { method: 'savevm' } | { method: 'hibernate' } | { method: 'needs-setup'; reason: string }
 
+/**
+ * How a toolbar Save state that hibernates the guest ended. guest: it powered itself off, saved.
+ * host: it was turned off from outside before it finished, nothing was saved. timeout: still running.
+ */
+export interface HibernateEnd {
+  name: string
+  how: 'guest' | 'host' | 'timeout'
+}
+
 /** resumed: a save state was loaded. warning: something the user has to know about (it's still running) */
 export interface StartResult {
   resumed: boolean
@@ -250,6 +259,8 @@ export interface VmmApi {
   readLog(name: string): Promise<string>
   onState(cb: (s: VmRuntimeState) => void): () => void
   onCrash(cb: (c: { name: string; message: string }) => void): () => void
+  /** a Save state that hibernates the guest (saveState returned 'hibernate') is over, see HibernateEnd */
+  onHibernateEnd(cb: (end: HibernateEnd) => void): () => void
   /** a VM marked for auto-start didn't start, or started with a warning. Sent right when it's tried */
   onAutostartIssue(cb: (issue: AutostartIssue) => void): () => void
   /** a VM started (work) or finished (null) a profile operation or disk work */
