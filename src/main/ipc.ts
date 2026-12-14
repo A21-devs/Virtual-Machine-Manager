@@ -313,7 +313,11 @@ export function registerIpc(ctx: IpcContext): Backend {
     runner.markExpectedExit(name)
     // the renderer shows it as saving until it hears how it ended. A Force off before the guest
     // is done leaves a half-written image the guest throws away, that mustn't look like a save
-    void watchHibernate(runner, name, (end) => send('vm:hibernate-end', end))
+    watchHibernate(runner, name, (end) => {
+      // still running: a crash from here on is news again, like after a profile save's timeout
+      if (end.how === 'timeout') runner.markExpectedExit(name, false)
+      send('vm:hibernate-end', end)
+    }).catch(() => undefined) // the window can be going away while the app quits, nobody to tell then
     return { method: 'hibernate' }
   })
 
