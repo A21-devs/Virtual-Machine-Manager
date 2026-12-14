@@ -1,5 +1,5 @@
 import type { VmConfig } from '@shared/config'
-import { HIBERNATE_WAIT_MS, type DiskInfo, type HibernateEnd } from '@shared/ipc'
+import { HIBERNATE_LATE_MS, HIBERNATE_WAIT_MS, type DiskInfo, type HibernateEnd } from '@shared/ipc'
 import type { Toast, ToastKind } from './components/Toasts'
 
 /** Electron wraps errors from ipcMain.handle, strip that so users see the real message. */
@@ -124,6 +124,12 @@ export function arrowIndex(key: string, current: number, count: number, opts: { 
  */
 export function hibernateEndToast(name: string, how: HibernateEnd['how']): { kind: ToastKind; title: string; body: string } {
   if (how === 'guest') return { kind: 'ok', title: `Saved ${name}`, body: 'The guest saved what was open and turned off. Power on brings it back.' }
+  if (how === 'late')
+    return {
+      kind: 'ok',
+      title: `Saved ${name} after all`,
+      body: 'The guest took longer than expected, but it finished saving and turned itself off. Power on brings it back.'
+    }
   if (how === 'host')
     return {
       kind: 'error',
@@ -131,10 +137,11 @@ export function hibernateEndToast(name: string, how: HibernateEnd['how']): { kin
       body: 'It was turned off before the guest finished saving. Nothing was saved, the next Power on starts it fresh.'
     }
   const minutes = Math.round(HIBERNATE_WAIT_MS / 60_000)
+  const lateMinutes = Math.round(HIBERNATE_LATE_MS / 60_000)
   return {
     kind: 'error',
     title: `${name} didn't finish saving`,
     // a slow guest can still finish after this, so it says "so far" and what that would look like
-    body: `The guest accepted the request but is still running after ${minutes} minutes, so hibernating most likely failed inside it, often for lack of swap. Nothing has been saved so far and it keeps running. If it does turn itself off later, the save went through after all. Save state can be tried again. The guest's own log says why: journalctl -b -u systemd-hibernate.service`
+    body: `The guest accepted the request but is still running after ${minutes} minutes, so hibernating most likely failed inside it, often for lack of swap. Nothing has been saved so far and it keeps running. If it turns itself off in the next ${lateMinutes} minutes, the app tells you the save went through after all. Save state can be tried again. The guest's own log says why: journalctl -b -u systemd-hibernate.service`
   }
 }
