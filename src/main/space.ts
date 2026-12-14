@@ -58,7 +58,7 @@ export type FreeAt = (path: string) => number | null
  * the same drive at once, and each free space check has to leave room for what the others
  * haven't written yet.
  */
-const copies = new Map<string, number>()
+const copies = new Map<string, { path: string; size: number }>()
 
 /**
  * Registers a copy to `target` that ends up about `size` bytes, until `work` settles. Call it
@@ -67,7 +67,8 @@ const copies = new Map<string, number>()
  */
 export function trackCopy<T>(target: string, size: number, work: () => Promise<T>): Promise<T> {
   const key = target.toLowerCase()
-  copies.set(key, size)
+  const entry = { path: target, size }
+  copies.set(key, entry)
   let run: Promise<T>
   try {
     run = work()
@@ -75,7 +76,7 @@ export function trackCopy<T>(target: string, size: number, work: () => Promise<T
     run = Promise.reject(e)
   }
   return run.finally(() => {
-    if (copies.get(key) === size) copies.delete(key)
+    if (copies.get(key) === entry) copies.delete(key)
   })
 }
 
@@ -86,9 +87,10 @@ export function trackCopy<T>(target: string, size: number, work: () => Promise<T
  */
 export function pendingOn(drive: string, except?: string): number {
   let pending = 0
-  for (const [key, size] of copies) {
-    if (key === except?.toLowerCase() || driveOf(key).toLowerCase() !== drive.toLowerCase()) continue
-    pending += Math.max(0, size - sizeOrZero(key))
+  for (const [key, c] of copies) {
+    if (key === except?.toLowerCase() || driveOf(c.path).toLowerCase() !== drive.toLowerCase()) continue
+    // the path as given: the key is lowercased, and only NTFS would find the file under that
+    pending += Math.max(0, c.size - sizeOrZero(c.path))
   }
   return pending
 }
