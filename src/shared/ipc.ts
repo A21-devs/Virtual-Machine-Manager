@@ -184,10 +184,11 @@ export interface VmmApi {
   /** resume: load the save state if the disk has one */
   start(name: string, opts?: { resume?: boolean }): Promise<StartResult>
   /**
-   * Starts the VMs marked for auto-start. Called by the UI once it's listening for
-   * events. Only the first call per app run does anything, later ones return [].
+   * Starts the VMs marked for auto-start. Called by the UI once it's listening for events,
+   * onAutostartIssue among them. Only the first call per app run does anything. Resolves when
+   * the last one has been tried.
    */
-  autostart(): Promise<AutostartIssue[]>
+  autostart(): Promise<void>
   /** what startup put right, see StartupNote. Only the first call per app run returns anything */
   startupNotes(): Promise<StartupNote[]>
   power(name: string, action: PowerAction): Promise<void>
@@ -249,6 +250,8 @@ export interface VmmApi {
   readLog(name: string): Promise<string>
   onState(cb: (s: VmRuntimeState) => void): () => void
   onCrash(cb: (c: { name: string; message: string }) => void): () => void
+  /** a VM marked for auto-start didn't start, or started with a warning. Sent right when it's tried */
+  onAutostartIssue(cb: (issue: AutostartIssue) => void): () => void
   /** a VM started (work) or finished (null) a profile operation or disk work */
   onVmWork(cb: (w: { name: string; work: VmWork | null; tag?: string }) => void): () => void
   /** the VMs held by diskHolds() changed, with the new list */

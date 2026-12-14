@@ -103,7 +103,7 @@ export function installMockApi(): void {
     remove: async (name) => {
       vms = vms.filter((v) => v.name !== name)
     },
-    autostart: async () => [],
+    autostart: async () => undefined,
     // with ?held=, also the red note a restart that couldn't move the disk back shows
     startupNotes: async () =>
       heldVm
@@ -281,6 +281,7 @@ export function installMockApi(): void {
       return () => stateListeners.delete(cb)
     },
     onCrash: () => () => undefined,
+    onAutostartIssue: () => () => undefined,
     onDiskHolds: (cb) => {
       holdListeners.add(cb)
       return () => holdListeners.delete(cb)

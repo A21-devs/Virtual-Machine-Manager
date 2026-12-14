@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { dirname, isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
-import { workText, type AppSettings, type AutostartIssue, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type PortState, type SaveStateResult, type StartResult, type StartupNote, type VmWork, type VmWorkState } from '@shared/ipc'
+import { workText, type AppSettings, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type PortState, type SaveStateResult, type StartResult, type StartupNote, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk, samePath } from './disks'
 import { runAutostart } from './autostart'
@@ -274,10 +274,11 @@ export function registerIpc(ctx: IpcContext): Backend {
   // The renderer asks for this once its listeners are up, so a VM that fails right away
   // still gets a toast. A reload of the window must not start everything a second time.
   let autostarted = false
-  ipcMain.handle('autostart', (): Promise<AutostartIssue[]> => {
-    if (autostarted) return Promise.resolve([])
+  ipcMain.handle('autostart', async (): Promise<void> => {
+    if (autostarted) return
     autostarted = true
-    return runAutostart(listConfigs(paths), startVm)
+    // each problem is sent as it happens, a failed first VM shouldn't wait for the rest to start
+    await runAutostart(listConfigs(paths), startVm, (issue) => send('vm:autostart-issue', issue))
   })
 
   // like autostart: once, so a reload of the window doesn't show them again

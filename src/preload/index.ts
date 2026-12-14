@@ -53,6 +53,7 @@ const api: VmmApi = {
   readLog: (name) => ipcRenderer.invoke('readLog', name),
   onState: (cb) => listen('vm:state', cb),
   onCrash: (cb) => listen('vm:crash', cb),
+  onAutostartIssue: (cb) => listen('vm:autostart-issue', cb),
   onVmWork: (cb) => listen('vm:work', cb),
   onDiskHolds: (cb) => listen('vm:holds', cb),
   onUsage: (cb) => listen('vm:usage', cb),
