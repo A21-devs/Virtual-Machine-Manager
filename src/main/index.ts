@@ -112,6 +112,7 @@ function updateTrayMenu(): void {
     waitingForWork: quitFlow.waitingForWork,
     open: showWindow,
     shutDown: (n) => void shutDownFromTray(n),
+    resume: (n) => void resumeFromTray(n),
     forceOff: (n) => runner.kill(n),
     endWait: (q) => quitFlow?.endWait(q),
     quit: () => void quitFlow?.requestQuit()
@@ -124,6 +125,12 @@ function updateTrayMenu(): void {
 async function shutDownFromTray(name: string): Promise<void> {
   if (!backend || backend.vmWork()[name]) return
   await backend.runner.shutdown(name).catch(() => undefined)
+}
+
+/** same checks as Shut down, and only a VM that is still paused gets 'cont' */
+async function resumeFromTray(name: string): Promise<void> {
+  if (!backend || backend.vmWork()[name] || backend.runner.state(name).status !== 'paused') return
+  await backend.runner.resume(name).catch(() => undefined)
 }
 
 // the first time the window goes to the tray in a run, say where it went. On Windows 11 a new
