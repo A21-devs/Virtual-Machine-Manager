@@ -103,16 +103,13 @@ export default function App() {
       })
     )
     const offHost = window.vmm.onHostChanged(() => window.vmm.host().then(setHost))
+    // each auto-start VM that fails shows up as soon as it's tried, not after the others started
+    const offAutostart = window.vmm.onAutostartIssue((i) => {
+      if (i.error) toasts.push('error', `${i.name} didn't start with the app`, i.error)
+      else if (i.warning) toasts.push('error', `${i.name} resumed, but`, i.warning)
+    })
     // only now, with the listeners above in place, so a VM that fails at once still shows up
-    window.vmm
-      .autostart()
-      .then((issues) => {
-        for (const i of issues) {
-          if (i.error) toasts.push('error', `${i.name} didn't start with the app`, i.error)
-          else if (i.warning) toasts.push('error', `${i.name} resumed, but`, i.warning)
-        }
-      })
-      .catch((e) => toasts.push('error', 'Auto-start failed', errText(e)))
+    window.vmm.autostart().catch((e) => toasts.push('error', 'Auto-start failed', errText(e)))
     // a linked clone startup had to put right: the copy the user asked for isn't there
     window.vmm
       .startupNotes()
@@ -133,6 +130,7 @@ export default function App() {
       offCrash()
       offHolds()
       offHost()
+      offAutostart()
       offUsage()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
