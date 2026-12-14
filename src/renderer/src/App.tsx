@@ -109,7 +109,7 @@ export default function App() {
       // timeout: still running, hibernating failed inside the guest. Save state works again
       if (how === 'timeout') setHibernating((cur) => (cur.has(name) ? new Set([...cur].filter((n) => n !== name)) : cur))
       const t = hibernateEndToast(name, how)
-      toasts.push(t.kind, t.title, t.body, { sticky: t.sticky })
+      toasts.push(t.kind, t.title, t.body)
     })
     // each auto-start VM that fails shows up as soon as it's tried, not after the others started
     const offAutostart = window.vmm.onAutostartIssue((i) => {

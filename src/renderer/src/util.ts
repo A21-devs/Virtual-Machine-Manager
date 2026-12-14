@@ -119,23 +119,22 @@ export function arrowIndex(key: string, current: number, count: number, opts: { 
 }
 
 /**
- * What to tell the user when a toolbar Save state that hibernates the guest is over. A timeout
- * stays up until it's read: the user has most likely looked away for those minutes.
+ * What to tell the user when a toolbar Save state that hibernates the guest is over. The two
+ * that went wrong are errors, so they stay up until they're read.
  */
-export function hibernateEndToast(name: string, how: HibernateEnd['how']): { kind: ToastKind; title: string; body: string; sticky: boolean } {
-  if (how === 'guest') return { kind: 'ok', title: `Saved ${name}`, body: 'The guest saved what was open and turned off. Power on brings it back.', sticky: false }
+export function hibernateEndToast(name: string, how: HibernateEnd['how']): { kind: ToastKind; title: string; body: string } {
+  if (how === 'guest') return { kind: 'ok', title: `Saved ${name}`, body: 'The guest saved what was open and turned off. Power on brings it back.' }
   if (how === 'host')
     return {
       kind: 'error',
       title: `${name}'s save was interrupted`,
-      body: 'It was turned off before the guest finished saving. Nothing was saved, the next Power on starts it fresh.',
-      sticky: false
+      body: 'It was turned off before the guest finished saving. Nothing was saved, the next Power on starts it fresh.'
     }
   const minutes = Math.round(HIBERNATE_WAIT_MS / 60_000)
   return {
     kind: 'error',
     title: `${name} didn't finish saving`,
-    body: `The guest accepted the request but is still running after ${minutes} minutes, so hibernating most likely failed inside it, often for lack of swap. Nothing was saved and it keeps running. Save state can be tried again. The guest's own log says why: journalctl -b -u systemd-hibernate.service`,
-    sticky: true
+    // a slow guest can still finish after this, so it says "so far" and what that would look like
+    body: `The guest accepted the request but is still running after ${minutes} minutes, so hibernating most likely failed inside it, often for lack of swap. Nothing has been saved so far and it keeps running. If it does turn itself off later, the save went through after all. Save state can be tried again. The guest's own log says why: journalctl -b -u systemd-hibernate.service`
   }
 }
