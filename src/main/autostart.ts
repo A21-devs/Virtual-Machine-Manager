@@ -5,7 +5,8 @@ import type { AutostartIssue, StartResult } from '@shared/ipc'
  * Starts every VM marked for auto-start, one after another so they don't all fight
  * over the disk at once. A VM that fails doesn't stop the rest. What the user has to hear
  * about (VMs that didn't start, ones that started with a warning) goes to onIssue as soon as
- * that VM is done, not after the last one, and is returned as well.
+ * that VM is done, not after the last one. The whole list is returned too, for a caller that
+ * only wants it at the end (the tests).
  */
 export async function runAutostart(
   configs: VmConfig[],
