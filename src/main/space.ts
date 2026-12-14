@@ -52,11 +52,62 @@ export function sizeOrZero(path: string): number {
 
 export type FreeAt = (path: string) => number | null
 
-/** Throws when the drive `target` goes on can't hold `size` bytes. `target` itself counts as free. */
+/**
+ * Big copies running right now (compact, full clone, ISO copy), by the lowercased path each one
+ * writes to, with the size it will end up at. Disk work is tracked per VM, so two VMs can copy to
+ * the same drive at once, and each free space check has to leave room for what the others
+ * haven't written yet.
+ */
+const copies = new Map<string, { path: string; size: number }>()
+
+/**
+ * Registers a copy to `target` that ends up about `size` bytes, until `work` settles. Call it
+ * right after the free space check passed, with nothing awaited in between, so a second check
+ * can't slip in before the first copy counts.
+ */
+export function trackCopy<T>(target: string, size: number, work: () => Promise<T>): Promise<T> {
+  const key = target.toLowerCase()
+  const entry = { path: target, size }
+  copies.set(key, entry)
+  let run: Promise<T>
+  try {
+    run = work()
+  } catch (e) {
+    run = Promise.reject(e)
+  }
+  return run.finally(() => {
+    if (copies.get(key) === entry) copies.delete(key)
+  })
+}
+
+/**
+ * What the copies running to `drive` still have to write. A copy's target already on the disk
+ * is counted by the drive's free space, so only the rest is pending. Windows' CopyFile sizes
+ * the target up front, then that's 0. `except` is the caller's own target.
+ */
+export function pendingOn(drive: string, except?: string): number {
+  let pending = 0
+  for (const [key, c] of copies) {
+    if (key === except?.toLowerCase() || driveOf(c.path).toLowerCase() !== drive.toLowerCase()) continue
+    // the path as given: the key is lowercased, and only NTFS would find the file under that
+    pending += Math.max(0, c.size - sizeOrZero(c.path))
+  }
+  return pending
+}
+
+/** the tip when the drive would have room if the other copies weren't running */
+export const OTHER_COPY_TIP = 'Another copy is still running there. Wait for it, or free up some space.'
+
+/**
+ * Throws when the drive `target` goes on can't hold `size` bytes. `target` itself counts as free,
+ * what other running copies to that drive still have to write doesn't.
+ */
 export function needRoom(doing: string, size: number, target: string, freeAt: FreeAt, tip?: string): void {
   const free = freeAt(target)
   if (free === null) return
-  const err = spaceError(doing, size, free + sizeOrZero(target), driveOf(target), tip)
+  const drive = driveOf(target)
+  const pending = pendingOn(drive, target)
+  const err = spaceError(doing, size, Math.max(0, free + sizeOrZero(target) - pending), drive, pending > 0 ? OTHER_COPY_TIP : tip)
   if (err) throw new Error(err)
 }
 
@@ -87,6 +138,8 @@ export function saveSpaceError(ramMB: number, free: number, drive: string): stri
 export function needSaveRoom(cfg: { diskPath: string; ramMB: number }, freeAt: FreeAt = freeBytesAt): void {
   const free = freeAt(cfg.diskPath)
   if (free === null) return
-  const err = saveSpaceError(cfg.ramMB, free, driveOf(cfg.diskPath))
+  // a clone or compact running to the same drive will take its share too
+  const drive = driveOf(cfg.diskPath)
+  const err = saveSpaceError(cfg.ramMB, Math.max(0, free - pendingOn(drive)), drive)
   if (err) throw noRoomError(err)
 }
