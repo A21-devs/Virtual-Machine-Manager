@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
 import { Disc, FolderOpen } from 'lucide-react'
 import { validateVmName, type VmConfig } from '@shared/config'
 import type { HostInfo } from '@shared/ipc'
 import { PRESETS, guessPreset, presetById, suggestName } from '@shared/presets'
 import Modal from './Modal'
-import { fileName, gb } from '../util'
+import { arrowIndex, fileName, gb } from '../util'
 
 interface Props {
   host: HostInfo | null
@@ -15,6 +15,22 @@ interface Props {
 }
 
 const STEPS = ['Installer', 'Type', 'Name'] as const
+
+/**
+ * Arrow keys for a group of option buttons with one Tab stop (roving tabindex): moves the
+ * choice, and the focus with it, to the button the key points at.
+ */
+function onArrows(e: KeyboardEvent<HTMLElement>, current: number, count: number, opts: { vertical?: boolean; wrap?: boolean }, choose: (i: number) => void) {
+  // Ctrl+Home, Shift+End, Alt+Up and the like aren't for the group
+  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+  const i = arrowIndex(e.key, current, count, opts)
+  if (i === null) return
+  e.preventDefault() // the list would scroll on its own as well
+  choose(i)
+  const btn = e.currentTarget.querySelectorAll<HTMLElement>('[role="option"], [role="radio"]')[i]
+  btn?.focus()
+  btn?.scrollIntoView({ block: 'nearest' })
+}
 
 export default function Wizard({ host, taken, initialIso = '', onCreate, onClose }: Props) {
   const [step, setStep] = useState(0)
@@ -34,6 +50,14 @@ export default function Wizard({ host, taken, initialIso = '', onCreate, onClose
 
   const preset = presetById(presetId)
   const nameError = validateVmName(name) ?? (taken.some((t) => t.toLowerCase() === name.trim().toLowerCase()) ? 'A VM with this name already exists' : null)
+
+  // the ISO list's entries in order, '' is the empty CD drive
+  const isoOptions = ['', ...isos]
+  const presetIndex = PRESETS.findIndex((p) => p.id === presetId)
+  function choosePreset(id: string) {
+    setTouchedPreset(true)
+    setPresetId(id)
+  }
 
   function chooseIso(path: string) {
     setIso(path)
@@ -94,13 +118,23 @@ export default function Wizard({ host, taken, initialIso = '', onCreate, onClose
       {step === 0 && (
         <div className="wiz-body">
           <p className="muted">Pick the installer ISO. You can also drop an .iso file onto the window.</p>
-          <div className="pick-list" role="listbox" aria-label="Installer ISOs">
-            <button role="option" aria-selected={iso === ''} className={`pick ${iso === '' ? 'active' : ''}`} onClick={() => chooseIso('')}>
-              <Disc size={15} /> <span>No installer (empty CD drive)</span>
-            </button>
-            {isos.map((p) => (
-              <button key={p} role="option" aria-selected={iso === p} className={`pick ${iso === p ? 'active' : ''}`} onClick={() => chooseIso(p)} title={p}>
-                <Disc size={15} /> <span>{fileName(p)}</span>
+          <div
+            className="pick-list"
+            role="listbox"
+            aria-label="Installer ISOs"
+            onKeyDown={(e) => onArrows(e, isoOptions.indexOf(iso), isoOptions.length, { vertical: true }, (i) => chooseIso(isoOptions[i]))}
+          >
+            {isoOptions.map((p) => (
+              <button
+                key={p || '(none)'}
+                role="option"
+                aria-selected={iso === p}
+                tabIndex={iso === p ? 0 : -1}
+                className={`pick ${iso === p ? 'active' : ''}`}
+                onClick={() => chooseIso(p)}
+                title={p || undefined}
+              >
+                <Disc size={15} /> <span>{p ? fileName(p) : 'No installer (empty CD drive)'}</span>
               </button>
             ))}
           </div>
@@ -113,12 +147,21 @@ export default function Wizard({ host, taken, initialIso = '', onCreate, onClose
       {step === 1 && (
         <div className="wiz-body">
           <p className="muted">{iso && !touchedPreset ? `Guessed from ${fileName(iso)}. ` : ''}This only sets starting hardware, all of it can be changed later.</p>
-          <div className="preset-grid" role="radiogroup" aria-label="Operating system">
+          <div
+            className="preset-grid"
+            role="radiogroup"
+            aria-label="Operating system"
+            onKeyDown={(e) => onArrows(e, presetIndex, PRESETS.length, { wrap: true }, (i) => choosePreset(PRESETS[i].id))}
+          >
             {PRESETS.map((p) => (
-              <button key={p.id} role="radio" aria-checked={p.id === presetId} className={`preset ${p.id === presetId ? 'active' : ''}`} onClick={() => {
-                  setTouchedPreset(true)
-                  setPresetId(p.id)
-                }}>
+              <button
+                key={p.id}
+                role="radio"
+                aria-checked={p.id === presetId}
+                tabIndex={p.id === presetId ? 0 : -1}
+                className={`preset ${p.id === presetId ? 'active' : ''}`}
+                onClick={() => choosePreset(p.id)}
+              >
                 <strong>{p.label}</strong>
                 <span className="muted">
                   {p.values.cpus} cores · {gb(p.values.ramMB)} · {p.values.diskSizeGB} GB

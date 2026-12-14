@@ -97,3 +97,23 @@ export function withSnapshot<T>(cur: Record<string, T>, snapshot: Record<string,
   for (const name of reported) if (name in cur) out[name] = cur[name]
   return out
 }
+
+/**
+ * Where an arrow key moves the selection in a single-choice group (a listbox, a radiogroup), or
+ * null for a key the group doesn't handle. `vertical` groups only take Up and Down, so Left and
+ * Right stay free; others take all four, Right and Down meaning next. Home and End go to the ends.
+ * `wrap`: a radiogroup goes round from the last to the first, a listbox stops at the ends.
+ */
+export function arrowIndex(key: string, current: number, count: number, opts: { vertical?: boolean; wrap?: boolean } = {}): number | null {
+  if (count <= 0) return null
+  const next = key === 'ArrowDown' || (!opts.vertical && key === 'ArrowRight')
+  const prev = key === 'ArrowUp' || (!opts.vertical && key === 'ArrowLeft')
+  if (key === 'Home') return 0
+  if (key === 'End') return count - 1
+  if (!next && !prev) return null
+  // nothing chosen yet: the first key picks an end
+  if (current < 0 || current >= count) return next ? 0 : count - 1
+  const to = current + (next ? 1 : -1)
+  if (opts.wrap) return (to + count) % count
+  return Math.max(0, Math.min(count - 1, to))
+}
