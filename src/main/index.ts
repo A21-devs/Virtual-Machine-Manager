@@ -121,10 +121,24 @@ function updateTrayMenu(): void {
   tray.setToolTip(names.length ? `Virtual Machine Manager, ${names.length} running` : 'Virtual Machine Manager')
 }
 
-/** the menu may be stale by the time it's clicked, so the work is checked again */
+/** from the tray the window is most likely hidden, so a failed action is said in a balloon */
+function trayFailed(title: string, e: unknown): void {
+  tray?.displayBalloon({ title, content: e instanceof Error ? e.message : String(e), noSound: true })
+}
+
+/**
+ * the menu may be stale by the time it's clicked, so the checks behind "enabled" are made
+ * again. Only a running VM gets the power button: a paused guest would hold on to it and shut
+ * down later, as soon as it's resumed
+ */
 async function shutDownFromTray(name: string): Promise<void> {
-  if (!backend || backend.vmWork()[name]) return
-  await backend.runner.shutdown(name).catch(() => undefined)
+  if (!backend || backend.vmWork()[name] || backend.runner.state(name).status !== 'running') return
+  try {
+    // inside the try: shutdown() throws before returning a promise when QMP isn't connected
+    await backend.runner.shutdown(name)
+  } catch (e) {
+    trayFailed(`Couldn't shut down ${name}`, e)
+  }
 }
 
 /** same checks as Shut down, and only a VM that is still paused gets 'cont' */
@@ -133,8 +147,7 @@ async function resumeFromTray(name: string): Promise<void> {
   try {
     await backend.runner.resume(name)
   } catch (e) {
-    // the window is most likely hidden, so the tray says it didn't work
-    tray?.displayBalloon({ title: `Couldn't resume ${name}`, content: e instanceof Error ? e.message : String(e), noSound: true })
+    trayFailed(`Couldn't resume ${name}`, e)
   }
 }
 
