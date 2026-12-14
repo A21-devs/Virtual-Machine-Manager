@@ -20,6 +20,10 @@ interface Props {
   sizeLocked: boolean
   /** the disk file as it is now, null while it's read */
   disk: DiskInfo | null
+  /** why qemu-img couldn't read the disk file, null when it could (or it's still being read) */
+  diskReadError: string | null
+  /** read the disk file again, after Grow or Compact */
+  reloadDisk: () => void
   /** the extra QEMU arguments can't be split, see extraArgsError */
   argsError: string | null
   /** a port forward row has an error, Save stays off until it's fixed */
@@ -109,7 +113,17 @@ export default function Hardware(props: Props) {
             </select>
           </Row>
           <Row label="Disk file">
-            <DiskTools vm={props.vm} status={props.status} dirty={dirty} toast={props.toast} onChanged={props.onDiskChanged} diskHold={props.diskHold} />
+            <DiskTools
+              vm={props.vm}
+              status={props.status}
+              info={props.disk}
+              readError={props.diskReadError}
+              onReload={props.reloadDisk}
+              dirty={dirty}
+              toast={props.toast}
+              onChanged={props.onDiskChanged}
+              diskHold={props.diskHold}
+            />
           </Row>
           <Row label="CD/DVD">
             <select value={form.iso} onChange={(e) => set('iso', e.target.value)}>

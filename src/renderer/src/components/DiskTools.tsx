@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { VmConfig } from '@shared/config'
 import type { DiskInfo, VmStatus } from '@shared/ipc'
 import type { PushToast } from './Toasts'
@@ -7,6 +7,12 @@ import { bytes, diskGB, errText, fileName } from '../util'
 interface Props {
   vm: VmConfig
   status: VmStatus
+  /** the disk file as VmDetail last read it, null while it's read or when it couldn't be */
+  info: DiskInfo | null
+  /** why it couldn't be read */
+  readError: string | null
+  /** ask VmDetail to read the disk file again. A compact changes nothing in the config, so it wouldn't on its own */
+  onReload: () => void
   /** the Hardware form has unsaved edits. Growing saves the config, which would throw them away */
   dirty: boolean
   toast: PushToast
@@ -19,30 +25,16 @@ interface Props {
 const MAX_GB = 16384
 
 /** Size of the disk file, plus Grow and Compact. Shown on the Hardware tab once the disk exists. */
-export default function DiskTools({ vm, status, dirty, toast, onChanged, diskHold }: Props) {
-  const [info, setInfo] = useState<DiskInfo | null>(null)
-  const [readError, setReadError] = useState<string | null>(null)
+export default function DiskTools({ vm, status, info, readError, onReload, dirty, toast, onChanged, diskHold }: Props) {
   const [grow, setGrow] = useState(vm.diskSizeGB)
   const [busy, setBusy] = useState<'grow' | 'compact' | null>(null)
   const off = status === 'off'
 
-  const load = useCallback(() => {
-    window.vmm
-      .diskInfo(vm.name)
-      .then((i) => {
-        setInfo(i)
-        setReadError(null)
-        if (i.exists) setGrow(diskGB(i))
-      })
-      .catch((e) => {
-        setInfo(null)
-        setReadError(errText(e))
-      })
-  }, [vm.name])
-
-  // the file changes size while the VM runs, so read it again on every power change. Also once
-  // a hold goes away, the disk is back at its path then
-  useEffect(load, [load, status, diskHold])
+  // VmDetail reads the file again on every power change (its size changes while the VM runs) and
+  // once a hold goes away. Each new answer resets the Grow field to the size it has now
+  useEffect(() => {
+    if (info?.exists) setGrow(diskGB(info))
+  }, [info])
 
   // a held VM has no file at its disk path, but it isn't a disk that hasn't been made yet: it's
   // at the .base- path, and Power on (which would make one) is blocked. Grow and Compact refuse it too
@@ -60,7 +52,10 @@ export default function DiskTools({ vm, status, dirty, toast, onChanged, diskHol
     try {
       const [title, body] = await fn()
       toast('ok', title, body)
-      load()
+      // Grow saves the new size in the config and VmDetail re-reads the disk when that changes, so
+      // asking here too would run qemu-img twice. A compact (or a grow to the size the config
+      // already had) changes nothing it watches
+      if (kind === 'compact' || grow === vm.diskSizeGB) onReload()
       onChanged()
     } catch (e) {
       toast('error', kind === 'grow' ? 'Could not grow the disk' : 'Could not compact the disk', errText(e))
