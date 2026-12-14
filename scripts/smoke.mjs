@@ -1,6 +1,8 @@
 // Starts the real Electron app hidden (VMM_SMOKE=1) against an empty temp data folder and
 // checks it reports SMOKE OK. Usage: node scripts/smoke.mjs [path to a packaged .exe]
 // Without an exe it runs the dev build in out/ through the electron package.
+// It also gets its own userData folder, so it doesn't read this machine's settings.json and
+// doesn't share the single instance lock with a copy of the app that's already open.
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -9,10 +11,12 @@ import { join } from 'node:path'
 
 const exe = process.argv[2]
 const root = mkdtempSync(join(tmpdir(), 'vmm-smoke-'))
+const userData = join(root, 'user-data')
 const env = { ...process.env, VMM_SMOKE: '1', VMM_DATA_ROOT: root }
 delete env.ELECTRON_RUN_AS_NODE
 
 const [cmd, args] = exe ? [exe, []] : [createRequire(import.meta.url)('electron'), ['.']]
+args.push(`--user-data-dir=${userData}`)
 const child = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
 let out = ''
 child.stdout.on('data', (d) => (out += d))
@@ -38,6 +42,8 @@ child.on('error', (e) => {
 child.on('exit', (code) => {
   cleanUp()
   const line = out.split(/\r?\n/).find((l) => l.startsWith('SMOKE '))
-  console.log(line ?? out.trim())
+  if (line) console.log(line)
+  else if (out.trim()) console.log(out.trim())
+  else console.log(`No SMOKE line, the app exited with code ${code} without printing anything`)
   process.exit(code === 0 && line?.startsWith('SMOKE OK') ? 0 : 1)
 })
