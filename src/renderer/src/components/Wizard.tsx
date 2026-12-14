@@ -21,6 +21,8 @@ const STEPS = ['Installer', 'Type', 'Name'] as const
  * choice, and the focus with it, to the button the key points at.
  */
 function onArrows(e: KeyboardEvent<HTMLElement>, current: number, count: number, opts: { vertical?: boolean; wrap?: boolean }, choose: (i: number) => void) {
+  // Ctrl+Home, Shift+End, Alt+Up and the like aren't for the group
+  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
   const i = arrowIndex(e.key, current, count, opts)
   if (i === null) return
   e.preventDefault() // the list would scroll on its own as well
