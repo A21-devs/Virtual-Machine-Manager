@@ -6,7 +6,7 @@ import { defaultConfig } from '@shared/config'
 import { splitNoRoom } from '@shared/ipc'
 import { dataPaths } from '../src/main/paths'
 import { Profiles } from '../src/main/profiles'
-import { COPY_HEADROOM } from '../src/main/space'
+import { COPY_HEADROOM, driveOf, pendingOn } from '../src/main/space'
 import { agentHibernate } from '../src/main/agent'
 import type { ExitKind, VmRunner } from '../src/main/vmRunner'
 
@@ -66,6 +66,35 @@ describe('saving a session profile', () => {
     const p = await profiles.take(cfg, 'work', '', true)
     expect(p.kind).toBe('session')
     expect(snapshotCreate).toHaveBeenCalledWith(cfg.diskPath, p.tag)
+  })
+
+  it('counts the save as pending on its drive until the guest is off', async () => {
+    const { cfg, profiles, runner } = setup('guest')
+    let duringSave = -1
+    let afterOff = -1
+    runner.waitForPowerOff.mockImplementation(async () => {
+      duringSave = pendingOn(driveOf(cfg.diskPath))
+      return 'guest'
+    })
+    runner.startAfterWork.mockImplementation(async () => {
+      afterOff = pendingOn(driveOf(cfg.diskPath))
+      return 'started'
+    })
+    await profiles.take(cfg, 'work', '')
+    expect(duringSave).toBe((RAM_MB * 1024 ** 2) / 2)
+    expect(afterOff).toBe(0)
+  })
+
+  it('drops the save from the pending list when it fails, and for Save anyway too', async () => {
+    const { cfg, profiles, runner } = setup('timeout', 1024 ** 3)
+    let duringSave = -1
+    runner.waitForPowerOff.mockImplementation(async () => {
+      duringSave = pendingOn(driveOf(cfg.diskPath))
+      return 'timeout'
+    })
+    await expect(profiles.take(cfg, 'work', '', true)).rejects.toThrow(/did not finish saving/)
+    expect(duringSave).toBe((RAM_MB * 1024 ** 2) / 2)
+    expect(pendingOn(driveOf(cfg.diskPath))).toBe(0)
   })
 
   it('saves when half the RAM and the headroom fit', async () => {

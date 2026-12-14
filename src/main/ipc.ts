@@ -14,7 +14,7 @@ import { detectAccel, findQemu, qemuVersion, showInFolderError, type DataPaths }
 import { portState } from './ports'
 import { PREVIEW_WIDTH, PreviewCache } from './preview'
 import { Profiles } from './profiles'
-import { needSaveRoom } from './space'
+import { needSaveRoom, reserveSave } from './space'
 import { checkDataRoot, loadSettings, normalizeSettings, saveSettings } from './settings'
 import { deleteConfig, deleteLog, freeDiskPath, listConfigs, logFile, moveLog, saveConfig } from './store'
 import { UsageSampler } from './usage'
@@ -297,9 +297,17 @@ export function registerIpc(ctx: IpcContext): Backend {
     if (!accel) throw new Error(`${name} is not running`)
     // savevm writes the RAM into the disk file, hibernating fills the guest's swap in it.
     // Only a guess, so the user can choose Save anyway after seeing it fail
-    if (anyway !== true) needSaveRoom(byName(name))
+    const cfg = byName(name)
+    if (anyway !== true) needSaveRoom(cfg)
+    // right after the check (Save anyway writes just as much), so a compact or clone started on
+    // another VM meanwhile leaves room for this save. Released once the guest is off
+    const release = reserveSave(cfg)
     if (accel === 'tcg') {
-      await runner.saveAndQuit(name)
+      try {
+        await runner.saveAndQuit(name)
+      } finally {
+        release()
+      }
       return { method: 'savevm' }
     }
     // QEMU can't write WHPX memory to disk, so the guest saves itself: it hibernates
@@ -307,6 +315,7 @@ export function registerIpc(ctx: IpcContext): Backend {
     try {
       await agentHibernate(runner.agentPortOf(name))
     } catch (e) {
+      release()
       // most likely qemu-guest-agent isn't installed yet, the UI offers the one-time setup
       return { method: 'needs-setup', reason: e instanceof Error ? e.message : String(e) }
     }
@@ -314,10 +323,13 @@ export function registerIpc(ctx: IpcContext): Backend {
     // the renderer shows it as saving until it hears how it ended. A Force off before the guest
     // is done leaves a half-written image the guest throws away, that mustn't look like a save
     watchHibernate(runner, name, (end) => {
+      release()
       // still running: a crash from here on is news again, like after a profile save's timeout
       if (end.how === 'timeout') runner.markExpectedExit(name, false)
       send('vm:hibernate-end', end)
-    }).catch(() => undefined) // the window can be going away while the app quits, nobody to tell then
+    })
+      .catch(() => undefined) // the window can be going away while the app quits, nobody to tell then
+      .finally(release)
     return { method: 'hibernate' }
   })
 

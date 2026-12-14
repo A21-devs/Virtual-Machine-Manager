@@ -6,7 +6,7 @@ import type { DataPaths } from './paths'
 import { agentHibernate } from './agent'
 import { needDiskBack } from './disks'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
-import { freeBytesAt, needSaveRoom, type FreeAt } from './space'
+import { freeBytesAt, needSaveRoom, reserveSave, type FreeAt } from './space'
 
 interface Meta {
   label: string
@@ -152,7 +152,13 @@ export class Profiles {
       // before the guest is asked to hibernate, a refusal afterwards would leave it off.
       // anyway: the user saw this refusal and chose to save regardless
       if (!anyway) needSaveRoom(cfg, this.freeAt)
-      return this.takeSession(cfg, clean, note.trim())
+      // right after the check, so a compact or clone on another VM leaves room for this save
+      const release = reserveSave(cfg)
+      try {
+        return await this.takeSession(cfg, clean, note.trim(), release)
+      } finally {
+        release()
+      }
     })
   }
 
@@ -172,7 +178,7 @@ export class Profiles {
    * everything open is written to its own disk and it powers off. Snapshotting that disk
    * captures the whole session, and booting the snapshot later resumes it.
    */
-  private async takeSession(cfg: VmConfig, clean: string, note: string): Promise<Profile> {
+  private async takeSession(cfg: VmConfig, clean: string, note: string, saved: () => void): Promise<Profile> {
     const tag = `p${Date.now().toString(36)}`
 
     mkdirSync(this.dir(cfg.name), { recursive: true })
@@ -186,6 +192,8 @@ export class Profiles {
     }
     this.runner.markExpectedExit(cfg.name)
     const how = await this.runner.waitForPowerOff(cfg.name, HIBERNATE_TIMEOUT_MS)
+    // the guest has written what it's going to write, the snapshot and boot after it take no room
+    saved()
     if (how === 'timeout') {
       // still running, so a later crash should be reported again, and there's no profile for the screenshot
       this.runner.markExpectedExit(cfg.name, false)
