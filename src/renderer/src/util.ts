@@ -124,11 +124,13 @@ export function arrowIndex(key: string, current: number, count: number, opts: { 
  */
 export function hibernateEndToast(name: string, how: HibernateEnd['how']): { kind: ToastKind; title: string; body: string } {
   if (how === 'guest') return { kind: 'ok', title: `Saved ${name}`, body: 'The guest saved what was open and turned off. Power on brings it back.' }
+  // the app can't tell a late hibernate from a shutdown inside the guest, QEMU reports both the
+  // same way, so it says which is likely and what the other would look like
   if (how === 'late')
     return {
       kind: 'ok',
       title: `Saved ${name} after all`,
-      body: 'The guest took longer than expected, but it finished saving and turned itself off. Power on brings it back.'
+      body: 'The guest turned itself off after the timeout, most likely because it finished saving. Power on brings it back. If it was shut down from inside the guest instead, Power on starts it fresh.'
     }
   if (how === 'host')
     return {

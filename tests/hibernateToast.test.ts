@@ -9,7 +9,9 @@ describe('hibernateEndToast', () => {
   it('confirms a save the guest finished after the timeout', () => {
     const t = hibernateEndToast('Kali', 'late')
     expect(t).toMatchObject({ kind: 'ok', title: 'Saved Kali after all' })
-    expect(t.body).toMatch(/Power on brings it back/)
+    expect(t.body).toMatch(/most likely because it finished saving\. Power on brings it back/)
+    // a shutdown from inside the guest looks the same to QEMU
+    expect(t.body).toMatch(/If it was shut down from inside the guest instead, Power on starts it fresh/)
   })
 
   it('says an interrupted save saved nothing', () => {
