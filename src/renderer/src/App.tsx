@@ -103,6 +103,13 @@ export default function App() {
       })
     )
     const offHost = window.vmm.onHostChanged(() => window.vmm.host().then(setHost))
+    // how a Save state that hibernates the guest ended. Turned off from outside first means the
+    // guest throws the half-written save away, so that must not pass for a save
+    const offHibernate = window.vmm.onHibernateEnd(({ name, how }) => {
+      if (how === 'guest') toasts.push('ok', `Saved ${name}`, 'The guest saved what was open and turned off. Power on brings it back.')
+      else if (how === 'host')
+        toasts.push('error', `${name}'s save was interrupted`, 'It was turned off before the guest finished saving. Nothing was saved, the next Power on starts it fresh.')
+    })
     // each auto-start VM that fails shows up as soon as it's tried, not after the others started
     const offAutostart = window.vmm.onAutostartIssue((i) => {
       if (i.error) toasts.push('error', `${i.name} didn't start with the app`, i.error)
@@ -131,6 +138,7 @@ export default function App() {
       offHolds()
       offHost()
       offAutostart()
+      offHibernate()
       offUsage()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
