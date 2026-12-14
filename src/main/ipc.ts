@@ -60,6 +60,8 @@ export function registerIpc(ctx: IpcContext): Backend {
     for (const cb of workListeners) cb()
   }
   const profiles = new Profiles(paths, runner, announceWork)
+  /** numbers each VM's toolbar Save state that hibernates, so only the newest reports a late finish */
+  const hibernateWatches = new Map<string, number>()
   // the live preview: a JPEG sized for the preview box instead of QEMU's full-size PNG
   const previews = new PreviewCache((png) => {
     const img = nativeImage.createFromBuffer(png)
@@ -320,14 +322,22 @@ export function registerIpc(ctx: IpcContext): Backend {
       return { method: 'needs-setup', reason: e instanceof Error ? e.message : String(e) }
     }
     runner.markExpectedExit(name)
+    const watch = (hibernateWatches.get(name) ?? 0) + 1
+    hibernateWatches.set(name, watch)
     // the renderer shows it as saving until it hears how it ended. A Force off before the guest
     // is done leaves a half-written image the guest throws away, that mustn't look like a save
-    watchHibernate(runner, name, (end) => {
-      release()
-      // still running: a crash from here on is news again, like after a profile save's timeout
-      if (end.how === 'timeout') runner.markExpectedExit(name, false)
-      send('vm:hibernate-end', end)
-    })
+    watchHibernate(
+      runner,
+      name,
+      (end) => {
+        release()
+        // still running: a crash from here on is news again, like after a profile save's timeout
+        if (end.how === 'timeout') runner.markExpectedExit(name, false)
+        send('vm:hibernate-end', end)
+      },
+      // after a timeout, a newer Save state or a profile save hibernates the guest itself and says so
+      { current: () => hibernateWatches.get(name) === watch && !profiles.isBusy(name) }
+    )
       .catch(() => undefined) // the window can be going away while the app quits, nobody to tell then
       .finally(release)
     return { method: 'hibernate' }

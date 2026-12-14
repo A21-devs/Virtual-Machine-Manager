@@ -76,10 +76,16 @@ export type SaveStateResult = { method: 'savevm' } | { method: 'hibernate' } | {
  */
 /** how long a toolbar Save state waits for a hibernating guest to turn off, same as a profile save */
 export const HIBERNATE_WAIT_MS = 5 * 60_000
+/**
+ * How much longer the app keeps watching a Save state that timed out. A big guest on a slow disk
+ * can take that long, after this a guest turning itself off is more likely a shutdown from inside.
+ */
+export const HIBERNATE_LATE_MS = 25 * 60_000
 
 export interface HibernateEnd {
   name: string
-  how: 'guest' | 'host' | 'timeout'
+  /** 'late': it had timed out, then the guest powered itself off within HIBERNATE_LATE_MS */
+  how: 'guest' | 'host' | 'timeout' | 'late'
 }
 
 /** resumed: a save state was loaded. warning: something the user has to know about (it's still running) */

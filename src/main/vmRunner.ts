@@ -91,6 +91,8 @@ export class VmRunner extends EventEmitter {
   private afterHold = new Map<string, VmConfig>()
   /** how each VM's latest run ended, settles when its QEMU exits */
   private exits = new Map<string, Promise<ExitKind>>()
+  /** when Shut down last pressed each VM's power button in its current run, kept past the exit */
+  private powerdowns = new Map<string, number>()
 
   constructor(
     private readonly paths: DataPaths,
@@ -196,6 +198,7 @@ export class VmRunner extends EventEmitter {
 
     const entry: Running = { proc, qmp: null, qmpError: null, status: 'starting', startedAt: Date.now(), accel, agentPort, expectedExit: false, guestPowerOff: false, forwards: cfg.network === 'nat' ? [...cfg.forwards] : [] }
     this.running.set(cfg.name, entry)
+    this.powerdowns.delete(cfg.name)
     this.setStatus(cfg.name, 'starting')
 
     let stderr = ''
@@ -267,7 +270,19 @@ export class VmRunner extends EventEmitter {
   resume = (name: string) => this.need(name).execute('cont')
   reset = (name: string) => this.need(name).execute('system_reset')
   /** asks the guest OS to shut down cleanly (like pressing the power button) */
-  shutdown = (name: string) => this.need(name).execute('system_powerdown')
+  shutdown = (name: string) => {
+    const qmp = this.need(name)
+    this.powerdowns.set(name, Date.now())
+    return qmp.execute('system_powerdown')
+  }
+
+  /**
+   * Whether Shut down was pressed for the VM's latest run at or after `since`. A guest that turns
+   * itself off then was shut down, not done hibernating, though QEMU reports both the same way.
+   */
+  shutDownSince(name: string, since: number): boolean {
+    return (this.powerdowns.get(name) ?? -Infinity) >= since
+  }
 
   /** pulls the plug */
   kill(name: string): void {
