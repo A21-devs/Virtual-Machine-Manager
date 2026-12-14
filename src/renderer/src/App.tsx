@@ -12,7 +12,7 @@ import Modal from './components/Modal'
 import CloneDialog from './components/CloneDialog'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
-import { SAVE_ANYWAY_NOTE, errText, staleSaveAnyway, fileName, filterVms, isTyping, withSnapshot, workLabel } from './util'
+import { SAVE_ANYWAY_NOTE, errText, hibernateEndToast, staleSaveAnyway, fileName, filterVms, isTyping, withSnapshot, workLabel } from './util'
 
 const HISTORY = 60 // usage samples kept per VM, 2 s apart = two minutes
 
@@ -106,9 +106,10 @@ export default function App() {
     // how a Save state that hibernates the guest ended. Turned off from outside first means the
     // guest throws the half-written save away, so that must not pass for a save
     const offHibernate = window.vmm.onHibernateEnd(({ name, how }) => {
-      if (how === 'guest') toasts.push('ok', `Saved ${name}`, 'The guest saved what was open and turned off. Power on brings it back.')
-      else if (how === 'host')
-        toasts.push('error', `${name}'s save was interrupted`, 'It was turned off before the guest finished saving. Nothing was saved, the next Power on starts it fresh.')
+      // timeout: still running, hibernating failed inside the guest. Save state works again
+      if (how === 'timeout') setHibernating((cur) => (cur.has(name) ? new Set([...cur].filter((n) => n !== name)) : cur))
+      const t = hibernateEndToast(name, how)
+      toasts.push(t.kind, t.title, t.body)
     })
     // each auto-start VM that fails shows up as soon as it's tried, not after the others started
     const offAutostart = window.vmm.onAutostartIssue((i) => {

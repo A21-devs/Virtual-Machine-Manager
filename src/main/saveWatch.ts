@@ -1,8 +1,5 @@
-import type { HibernateEnd } from '@shared/ipc'
+import { HIBERNATE_WAIT_MS, type HibernateEnd } from '@shared/ipc'
 import type { ExitKind } from './vmRunner'
-
-/** how long a toolbar save waits for the guest to finish hibernating, same as a profile save */
-export const TOOLBAR_SAVE_TIMEOUT_MS = 5 * 60_000
 
 /**
  * Follows a toolbar Save state on WHPX after the guest accepted the hibernate request, and
@@ -14,7 +11,7 @@ export async function watchHibernate(
   runner: { waitForPowerOff(name: string, timeoutMs: number): Promise<ExitKind | 'timeout'> },
   name: string,
   report: (end: HibernateEnd) => void,
-  timeoutMs = TOOLBAR_SAVE_TIMEOUT_MS
+  timeoutMs = HIBERNATE_WAIT_MS
 ): Promise<void> {
   const how = await runner.waitForPowerOff(name, timeoutMs)
   report({ name, how })

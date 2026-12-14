@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { HibernateEnd } from '@shared/ipc'
+import { HIBERNATE_WAIT_MS, type HibernateEnd } from '@shared/ipc'
 import type { ExitKind } from '../src/main/vmRunner'
-import { TOOLBAR_SAVE_TIMEOUT_MS, watchHibernate } from '../src/main/saveWatch'
+import { watchHibernate } from '../src/main/saveWatch'
 
 const runner = (how: ExitKind | 'timeout') => {
   const asked: number[] = []
@@ -20,7 +20,7 @@ describe('watchHibernate', () => {
     const ends: HibernateEnd[] = []
     await watchHibernate(r, 'Kali', (e) => ends.push(e))
     expect(ends).toEqual([{ name: 'Kali', how }])
-    expect(r.asked).toEqual([TOOLBAR_SAVE_TIMEOUT_MS])
+    expect(r.asked).toEqual([HIBERNATE_WAIT_MS])
   })
 
   it('reports once, only after the VM went away', async () => {

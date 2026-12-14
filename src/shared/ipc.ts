@@ -74,6 +74,9 @@ export type SaveStateResult = { method: 'savevm' } | { method: 'hibernate' } | {
  * How a toolbar Save state that hibernates the guest ended. guest: it powered itself off, saved.
  * host: it was turned off from outside before it finished, nothing was saved. timeout: still running.
  */
+/** how long a toolbar Save state waits for a hibernating guest to turn off, same as a profile save */
+export const HIBERNATE_WAIT_MS = 5 * 60_000
+
 export interface HibernateEnd {
   name: string
   how: 'guest' | 'host' | 'timeout'
