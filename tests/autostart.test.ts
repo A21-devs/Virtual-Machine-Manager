@@ -34,3 +34,19 @@ describe('runAutostart', () => {
     ])
   })
 })
+
+describe('runAutostart reporting', () => {
+  it('reports each issue as soon as that VM is tried, before the next one starts', async () => {
+    const events: string[] = []
+    await runAutostart(
+      [vm('a', true), vm('b', true), vm('c', true, true)],
+      async (name): Promise<StartResult> => {
+        events.push(`start ${name}`)
+        if (name === 'a') throw new Error('disk is locked')
+        return name === 'c' ? { resumed: true, warning: 'save state kept' } : { resumed: false }
+      },
+      (i) => events.push(`issue ${i.name}: ${i.error ?? i.warning}`)
+    )
+    expect(events).toEqual(['start a', 'issue a: disk is locked', 'start b', 'start c', 'issue c: save state kept'])
+  })
+})
