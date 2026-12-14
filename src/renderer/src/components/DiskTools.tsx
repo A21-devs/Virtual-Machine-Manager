@@ -52,7 +52,10 @@ export default function DiskTools({ vm, status, info, readError, onReload, dirty
     try {
       const [title, body] = await fn()
       toast('ok', title, body)
-      onReload()
+      // Grow saves the new size in the config and VmDetail re-reads the disk when that changes, so
+      // asking here too would run qemu-img twice. A compact (or a grow to the size the config
+      // already had) changes nothing it watches
+      if (kind === 'compact' || grow === vm.diskSizeGB) onReload()
       onChanged()
     } catch (e) {
       toast('error', kind === 'grow' ? 'Could not grow the disk' : 'Could not compact the disk', errText(e))
