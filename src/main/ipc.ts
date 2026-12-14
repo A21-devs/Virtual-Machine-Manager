@@ -7,6 +7,7 @@ import { workText, type AppSettings, type DiskInfo, type DiskWork, type HostInfo
 import { agentHibernate } from './agent'
 import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk, samePath } from './disks'
 import { runAutostart } from './autostart'
+import { watchHibernate } from './saveWatch'
 import { GuestSetupServer } from './guestSetup'
 import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
 import { detectAccel, findQemu, qemuVersion, showInFolderError, type DataPaths } from './paths'
@@ -310,6 +311,13 @@ export function registerIpc(ctx: IpcContext): Backend {
       return { method: 'needs-setup', reason: e instanceof Error ? e.message : String(e) }
     }
     runner.markExpectedExit(name)
+    // the renderer shows it as saving until it hears how it ended. A Force off before the guest
+    // is done leaves a half-written image the guest throws away, that mustn't look like a save
+    watchHibernate(runner, name, (end) => {
+      // still running: a crash from here on is news again, like after a profile save's timeout
+      if (end.how === 'timeout') runner.markExpectedExit(name, false)
+      send('vm:hibernate-end', end)
+    }).catch(() => undefined) // the window can be going away while the app quits, nobody to tell then
     return { method: 'hibernate' }
   })
 

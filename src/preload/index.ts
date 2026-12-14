@@ -54,6 +54,7 @@ const api: VmmApi = {
   onState: (cb) => listen('vm:state', cb),
   onCrash: (cb) => listen('vm:crash', cb),
   onAutostartIssue: (cb) => listen('vm:autostart-issue', cb),
+  onHibernateEnd: (cb) => listen('vm:hibernate-end', cb),
   onVmWork: (cb) => listen('vm:work', cb),
   onDiskHolds: (cb) => listen('vm:holds', cb),
   onUsage: (cb) => listen('vm:usage', cb),

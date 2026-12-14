@@ -282,6 +282,7 @@ export function installMockApi(): void {
     },
     onCrash: () => () => undefined,
     onAutostartIssue: () => () => undefined,
+    onHibernateEnd: () => () => undefined,
     onDiskHolds: (cb) => {
       holdListeners.add(cb)
       return () => holdListeners.delete(cb)
