@@ -1,6 +1,6 @@
 import type { VmConfig } from '@shared/config'
-import type { DiskInfo } from '@shared/ipc'
-import type { Toast } from './components/Toasts'
+import { HIBERNATE_WAIT_MS, type DiskInfo, type HibernateEnd } from '@shared/ipc'
+import type { Toast, ToastKind } from './components/Toasts'
 
 /** Electron wraps errors from ipcMain.handle, strip that so users see the real message. */
 export const errText = (e: unknown) =>
@@ -116,4 +116,26 @@ export function arrowIndex(key: string, current: number, count: number, opts: { 
   const to = current + (next ? 1 : -1)
   if (opts.wrap) return (to + count) % count
   return Math.max(0, Math.min(count - 1, to))
+}
+
+/**
+ * What to tell the user when a toolbar Save state that hibernates the guest is over. A timeout
+ * stays up until it's read: the user has most likely looked away for those minutes.
+ */
+export function hibernateEndToast(name: string, how: HibernateEnd['how']): { kind: ToastKind; title: string; body: string; sticky: boolean } {
+  if (how === 'guest') return { kind: 'ok', title: `Saved ${name}`, body: 'The guest saved what was open and turned off. Power on brings it back.', sticky: false }
+  if (how === 'host')
+    return {
+      kind: 'error',
+      title: `${name}'s save was interrupted`,
+      body: 'It was turned off before the guest finished saving. Nothing was saved, the next Power on starts it fresh.',
+      sticky: false
+    }
+  const minutes = Math.round(HIBERNATE_WAIT_MS / 60_000)
+  return {
+    kind: 'error',
+    title: `${name} didn't finish saving`,
+    body: `The guest accepted the request but is still running after ${minutes} minutes, so hibernating most likely failed inside it, often for lack of swap. Nothing was saved and it keeps running. Save state can be tried again. The guest's own log says why: journalctl -b -u systemd-hibernate.service`,
+    sticky: true
+  }
 }
