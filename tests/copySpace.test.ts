@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { COPY_HEADROOM, needRoom, needSaveRoom, pendingOn, driveOf, trackCopy } from '../src/main/space'
+import { COPY_HEADROOM, needRoom, needSaveRoom, pendingOn, driveOf, reserveSave, trackCopy } from '../src/main/space'
 
 const GB = 1024 ** 3
 const MB = 1024 ** 2
@@ -26,7 +26,7 @@ describe('free space with other copies running', () => {
     try {
       // 30 GB free: either fits alone, not both
       expect(() => needRoom('Compacting', 20 * GB, join(dir, 'a.qcow2.compact'), () => 30 * GB)).toThrow(
-        /Compacting needs about 21 GB free on .*, there's 10 GB\. Another copy is still running there\. Wait for it, or free up some space\./
+        /Compacting needs about 21 GB free on .*, there's 10 GB\. Another copy or save is still running there\. Wait for it, or free up some space\./
       )
     } finally {
       clone.release()
@@ -80,5 +80,64 @@ describe('free space with other copies running', () => {
       await clone.done
     }
     expect(() => needSaveRoom(cfg, () => 22 * GB)).not.toThrow()
+  })
+  it('a compact leaves room for a save that is still running on another VM', () => {
+    // 8 GB of RAM: the save can still write 4 GB into its disk, and has no file to stat for it
+    const release = reserveSave({ diskPath: join(dir, 'b.qcow2'), ramMB: 8192 })
+    try {
+      expect(pendingOn(driveOf(dir))).toBe(4 * GB)
+      expect(() => needRoom('Compacting', 5 * GB, join(dir, 'a.qcow2.compact'), () => 8 * GB)).toThrow(
+        /there's 4\.0 GB\. Another copy or save is still running there/
+      )
+    } finally {
+      release()
+    }
+    expect(pendingOn(driveOf(dir))).toBe(0)
+    expect(() => needRoom('Compacting', 5 * GB, join(dir, 'a.qcow2.compact'), () => 8 * GB)).not.toThrow()
+  })
+
+  it('counts a save whole, even once its disk file is bigger than the guess', () => {
+    const disk = join(dir, 'b.qcow2')
+    writeFileSync(disk, Buffer.alloc(8 * MB))
+    const release = reserveSave({ diskPath: disk, ramMB: 4 })
+    try {
+      expect(pendingOn(driveOf(dir))).toBe(2 * MB)
+    } finally {
+      release()
+    }
+  })
+
+  it('two saves on one drive leave room for each other', () => {
+    const release = reserveSave({ diskPath: join(dir, 'b.qcow2'), ramMB: 8192 })
+    const cfg = { diskPath: join(dir, 'a.qcow2'), ramMB: 8192 }
+    try {
+      // 4 GB each plus headroom: 6 GB holds one, not two
+      expect(() => needSaveRoom(cfg, () => 6 * GB)).toThrow(/Another copy or save is still running there/)
+    } finally {
+      release()
+    }
+    expect(() => needSaveRoom(cfg, () => 6 * GB)).not.toThrow()
+  })
+
+  it('two saves of one disk are both counted, and each release drops only its own', async () => {
+    const disk = join(dir, 'a.qcow2')
+    const first = reserveSave({ diskPath: disk, ramMB: 2048 })
+    const second = reserveSave({ diskPath: disk, ramMB: 4096 })
+    expect(pendingOn(driveOf(dir))).toBe(3 * GB)
+    first()
+    first()
+    expect(pendingOn(driveOf(dir))).toBe(2 * GB)
+    second()
+    expect(pendingOn(driveOf(dir))).toBe(0)
+    // a copy whose target is the disk file itself is left out by `except`, the save isn't
+    const copy = held(disk, 10 * MB)
+    const release = reserveSave({ diskPath: disk, ramMB: 2048 })
+    try {
+      expect(pendingOn(driveOf(dir), disk)).toBe(GB)
+    } finally {
+      release()
+      copy.release()
+      await copy.done
+    }
   })
 })

@@ -57,7 +57,7 @@ function checkRoom(src: string, size: number, target: string, freeAt: FreeAt): v
   if (free === null) return
   const drive = driveOf(target)
   const pending = pendingOn(drive, part)
-  const tip = pending > 0 ? 'Another copy is still running there. Wait for it, free up some space, or use this ISO where it is.' : 'Free up some space, or use the ISO where it is.'
+  const tip = pending > 0 ? 'Another copy or save is still running there. Wait for it, free up some space, or use this ISO where it is.' : 'Free up some space, or use the ISO where it is.'
   const err = spaceError(`Copying ${basename(src)}`, size, Math.max(0, free + sizeOrZero(part) - pending), drive, tip)
   if (err) throw new Error(err)
 }

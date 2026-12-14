@@ -234,7 +234,7 @@ describe('importIso free space check', () => {
     try {
       // just enough for the small one on its own
       const second = importIso(small, isos, 'copy', () => MB + COPY_HEADROOM)
-      await expect(second).rejects.toThrow(/Another copy is still running there/)
+      await expect(second).rejects.toThrow(/Another copy or save is still running there/)
     } finally {
       release()
       await first

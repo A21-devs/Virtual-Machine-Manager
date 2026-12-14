@@ -2,7 +2,7 @@ import { statSync, statfsSync } from 'node:fs'
 import { dirname, parse, resolve } from 'node:path'
 import { noRoomError } from '@shared/ipc'
 
-/** Free space checks for anything that writes a big file: compact, full clone, ISO copy. */
+/** Free space checks for anything that writes a big file: compact, full clone, ISO copy, saves. */
 
 const GB = 1024 ** 3
 
@@ -53,12 +53,14 @@ export function sizeOrZero(path: string): number {
 export type FreeAt = (path: string) => number | null
 
 /**
- * Big copies running right now (compact, full clone, ISO copy), by the lowercased path each one
- * writes to, with the size it will end up at. Disk work is tracked per VM, so two VMs can copy to
- * the same drive at once, and each free space check has to leave room for what the others
- * haven't written yet.
+ * Big writes running right now, by the lowercased path each one writes to. A copy (compact, full
+ * clone, ISO copy) has the size its target will end up at. A save of a running session (`whole`)
+ * grows the VM's disk file by a guess nobody can stat, so all of it counts until the save is done.
+ * Disk work is tracked per VM, so two VMs can write to the same drive at once, and each free space
+ * check has to leave room for what the others haven't written yet.
  */
-const copies = new Map<string, { path: string; size: number }>()
+type Write = { path: string; size: number; whole?: boolean }
+const copies = new Map<string, Write>()
 
 /**
  * Registers a copy to `target` that ends up about `size` bytes, until `work` settles. Call it
@@ -81,22 +83,23 @@ export function trackCopy<T>(target: string, size: number, work: () => Promise<T
 }
 
 /**
- * What the copies running to `drive` still have to write. A copy's target already on the disk
- * is counted by the drive's free space, so only the rest is pending. Windows' CopyFile sizes
- * the target up front, then that's 0. `except` is the caller's own target.
+ * What the copies and saves running to `drive` still have to write. A copy's target already on
+ * the disk is counted by the drive's free space, so only the rest is pending. Windows' CopyFile
+ * sizes the target up front, then that's 0. A save counts whole, see reserveSave. `except` is the
+ * caller's own target.
  */
 export function pendingOn(drive: string, except?: string): number {
   let pending = 0
   for (const [key, c] of copies) {
     if (key === except?.toLowerCase() || driveOf(c.path).toLowerCase() !== drive.toLowerCase()) continue
     // the path as given: the key is lowercased, and only NTFS would find the file under that
-    pending += Math.max(0, c.size - sizeOrZero(c.path))
+    pending += c.whole ? c.size : Math.max(0, c.size - sizeOrZero(c.path))
   }
   return pending
 }
 
-/** the tip when the drive would have room if the other copies weren't running */
-export const OTHER_COPY_TIP = 'Another copy is still running there. Wait for it, or free up some space.'
+/** the tip when the drive would have room if the other copies or saves weren't running */
+export const OTHER_COPY_TIP = 'Another copy or save is still running there. Wait for it, or free up some space.'
 
 /**
  * Throws when the drive `target` goes on can't hold `size` bytes. `target` itself counts as free,
@@ -125,9 +128,9 @@ export const SAVE_RAM_SHARE = 0.5
  * Checked before the save starts: a disk that runs out of room partway leaves a save that can't
  * be resumed, and on WHPX the guest has already shut itself down by then.
  */
-export function saveSpaceError(ramMB: number, free: number, drive: string): string | null {
+export function saveSpaceError(ramMB: number, free: number, drive: string, othersRunning = false): string | null {
   const ram = ramMB * 1024 ** 2
-  const tip = `The saved state can take up to the VM's memory (${gbText(ram)}). Free up some space and try again.`
+  const tip = `The saved state can take up to the VM's memory (${gbText(ram)}). ${othersRunning ? OTHER_COPY_TIP : 'Free up some space and try again.'}`
   return spaceError('Saving the running session', ram * SAVE_RAM_SHARE, free, drive, tip)
 }
 
@@ -138,8 +141,29 @@ export function saveSpaceError(ramMB: number, free: number, drive: string): stri
 export function needSaveRoom(cfg: { diskPath: string; ramMB: number }, freeAt: FreeAt = freeBytesAt): void {
   const free = freeAt(cfg.diskPath)
   if (free === null) return
-  // a clone or compact running to the same drive will take its share too
+  // a clone, compact or other save running to the same drive will take its share too
   const drive = driveOf(cfg.diskPath)
-  const err = saveSpaceError(cfg.ramMB, Math.max(0, free - pendingOn(drive)), drive)
+  // this save isn't listed yet, reserveSave comes after the check
+  const pending = pendingOn(drive)
+  const err = saveSpaceError(cfg.ramMB, Math.max(0, free - pending), drive, pending > 0)
   if (err) throw noRoomError(err)
+}
+
+/** numbers each reservation, so two saves of one disk are both counted and neither drops the other */
+let saves = 0
+
+/**
+ * Counts a save of `cfg`'s running session as SAVE_RAM_SHARE of its RAM still to be written on
+ * the disk's drive, until the returned function is called (more calls do nothing). Call it right
+ * after needSaveRoom, with nothing awaited in between, and also for Save anyway: the guest writes
+ * the same either way. Release it once the guest is off or the save failed to start.
+ */
+export function reserveSave(cfg: { diskPath: string; ramMB: number }): () => void {
+  // never a path, so no copy's target and no `except` matches it
+  const key = `save:${++saves}`
+  const entry: Write = { path: cfg.diskPath, size: cfg.ramMB * 1024 ** 2 * SAVE_RAM_SHARE, whole: true }
+  copies.set(key, entry)
+  return () => {
+    if (copies.get(key) === entry) copies.delete(key)
+  }
 }
