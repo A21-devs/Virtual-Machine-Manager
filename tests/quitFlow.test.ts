@@ -499,6 +499,7 @@ describe('trayMenu', () => {
     waitingForWork: false,
     open: () => undefined,
     shutDown: () => undefined,
+    resume: () => undefined,
     forceOff: () => undefined,
     endWait: () => undefined,
     quit: () => undefined
@@ -520,11 +521,30 @@ describe('trayMenu', () => {
     ])
   })
 
-  it('disables Shut down for a paused VM but keeps Force off', () => {
-    const items = trayMenu({ ...base, names: ['kali'], status: () => 'paused' })
+  it('offers Resume for a paused VM, disables Shut down and keeps Force off', () => {
+    const resumed: string[] = []
+    const items = trayMenu({ ...base, names: ['kali'], status: () => 'paused', resume: (n) => resumed.push(n) })
     const vm = items.find((i) => i.label?.startsWith('kali'))
     expect(vm?.label).toBe('kali (paused)')
-    expect(vm?.submenu?.[0].enabled).toBe(false)
+    expect(vm?.submenu?.map((s) => [s.label, s.enabled])).toEqual([
+      ['Resume', true],
+      ['Shut down', false],
+      ['Force off', undefined]
+    ])
+    vm?.submenu?.[0].click?.()
+    expect(resumed).toEqual(['kali'])
+  })
+
+  it('has no Resume for a running VM', () => {
+    const items = trayMenu({ ...base, names: ['kali'] })
+    const vm = items.find((i) => i.label?.startsWith('kali'))
+    expect(vm?.submenu?.map((s) => s.label)).toEqual(['Shut down', 'Force off'])
+  })
+
+  it('disables Resume while the paused VM has work running', () => {
+    const items = trayMenu({ ...base, names: ['kali'], status: () => 'paused', work: { kali: 'compacting' } })
+    const vm = items.find((i) => i.label?.startsWith('kali'))
+    expect(vm?.submenu?.[0]).toMatchObject({ label: 'Resume', enabled: false })
   })
 
   it('replaces Quit with the two ways out of the work wait', () => {
