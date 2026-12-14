@@ -29,7 +29,13 @@ const timer = setTimeout(() => {
 
 const cleanUp = () => {
   clearTimeout(timer)
-  rmSync(root, { recursive: true, force: true })
+  // Chromium's helper processes can hold files in user-data for a moment after the app exits,
+  // a folder left in temp isn't worth failing the run over
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch (e) {
+    console.error(`Couldn't delete ${root}: ${e.message}`)
+  }
 }
 
 // a wrong exe path: spawn reports it here and 'exit' never comes
