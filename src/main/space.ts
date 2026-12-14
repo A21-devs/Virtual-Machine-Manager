@@ -143,15 +143,14 @@ export function needSaveRoom(cfg: { diskPath: string; ramMB: number }, freeAt: F
   if (free === null) return
   // a clone, compact or other save running to the same drive will take its share too
   const drive = driveOf(cfg.diskPath)
-  const pending = pendingOn(drive, saveKey(cfg.diskPath))
+  // this save isn't listed yet, reserveSave comes after the check
+  const pending = pendingOn(drive)
   const err = saveSpaceError(cfg.ramMB, Math.max(0, free - pending), drive, pending > 0)
   if (err) throw noRoomError(err)
 }
 
-/** the key a save is listed under, apart from any copy whose target is the disk file itself */
-function saveKey(diskPath: string): string {
-  return `save:${diskPath.toLowerCase()}`
-}
+/** numbers each reservation, so two saves of one disk are both counted and neither drops the other */
+let saves = 0
 
 /**
  * Counts a save of `cfg`'s running session as SAVE_RAM_SHARE of its RAM still to be written on
@@ -160,7 +159,8 @@ function saveKey(diskPath: string): string {
  * the same either way. Release it once the guest is off or the save failed to start.
  */
 export function reserveSave(cfg: { diskPath: string; ramMB: number }): () => void {
-  const key = saveKey(cfg.diskPath)
+  // never a path, so no copy's target and no `except` matches it
+  const key = `save:${++saves}`
   const entry: Write = { path: cfg.diskPath, size: cfg.ramMB * 1024 ** 2 * SAVE_RAM_SHARE, whole: true }
   copies.set(key, entry)
   return () => {

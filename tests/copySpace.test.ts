@@ -119,16 +119,17 @@ describe('free space with other copies running', () => {
     expect(() => needSaveRoom(cfg, () => 6 * GB)).not.toThrow()
   })
 
-  it('a save is not counted against a copy whose target is the same file, and release only drops its own entry', async () => {
+  it('two saves of one disk are both counted, and each release drops only its own', async () => {
     const disk = join(dir, 'a.qcow2')
     const first = reserveSave({ diskPath: disk, ramMB: 2048 })
     const second = reserveSave({ diskPath: disk, ramMB: 4096 })
+    expect(pendingOn(driveOf(dir))).toBe(3 * GB)
+    first()
     first()
     expect(pendingOn(driveOf(dir))).toBe(2 * GB)
     second()
-    second()
     expect(pendingOn(driveOf(dir))).toBe(0)
-    // a copy keyed by the disk path itself and a save of that disk are separate entries
+    // a copy whose target is the disk file itself is left out by `except`, the save isn't
     const copy = held(disk, 10 * MB)
     const release = reserveSave({ diskPath: disk, ramMB: 2048 })
     try {
