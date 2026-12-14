@@ -127,11 +127,12 @@ function trayFailed(title: string, e: unknown): void {
 }
 
 /**
- * the menu may be stale by the time it's clicked, so the work is checked again. A VM that
- * turned off in the meantime is left alone: there's nothing left to shut down
+ * the menu may be stale by the time it's clicked, so the checks behind "enabled" are made
+ * again. Only a running VM gets the power button: a paused guest would hold on to it and shut
+ * down later, as soon as it's resumed
  */
 async function shutDownFromTray(name: string): Promise<void> {
-  if (!backend || backend.vmWork()[name] || backend.runner.state(name).status === 'off') return
+  if (!backend || backend.vmWork()[name] || backend.runner.state(name).status !== 'running') return
   try {
     // inside the try: shutdown() throws before returning a promise when QMP isn't connected
     await backend.runner.shutdown(name)
