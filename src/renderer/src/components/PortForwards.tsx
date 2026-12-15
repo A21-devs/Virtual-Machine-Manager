@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { validPort, type PortForward } from '@shared/config'
 import type { PortState, VmStatus } from '@shared/ipc'
@@ -136,6 +136,13 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
   const [adding, setAdding] = useState(false)
   const addingNow = useRef(false)
 
+  // the ref only covers a pick that is still running. Asking the PC is quick, so the second click
+  // of a double click usually comes after the first row is in and would add another one on the
+  // next port. detail is 2 for that click (0 for Enter or Space, which never double up)
+  const addClick = (e: MouseEvent, f: PortForward) => {
+    if (e.detail > 1) return
+    add(f)
+  }
   const update = (i: number, patch: Partial<PortForward>) => onChange(forwards.map((f, j) => (j === i ? { ...f, ...patch } : f)))
   const add = async (f: PortForward) => {
     if (addingNow.current) return
@@ -209,11 +216,11 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
         </table>
       )}
       <div className="btn-row">
-        <button className="btn small" aria-disabled={adding} onClick={() => add({ proto: 'tcp', hostPort: 10022, guestPort: 22 })}>
+        <button className="btn small" aria-disabled={adding} onClick={(e) => addClick(e, { proto: 'tcp', hostPort: 10022, guestPort: 22 })}>
           <Plus size={13} /> Add
         </button>
         {PRESETS.map((p) => (
-          <button key={p.label} className="btn small" aria-disabled={adding} onClick={() => add(p.f)}>
+          <button key={p.label} className="btn small" aria-disabled={adding} onClick={(e) => addClick(e, p.f)}>
             {p.label}
           </button>
         ))}
