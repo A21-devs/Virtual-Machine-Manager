@@ -220,6 +220,11 @@ export interface VmmApi {
   /** anyway = skip the free space check, after the user saw it fail (see splitNoRoom) */
   saveState(name: string, anyway?: boolean): Promise<SaveStateResult>
   hasSaveState(name: string): Promise<boolean>
+  /**
+   * true while the VM is off after a Save state that hibernated the guest (WHPX): its session is on
+   * its own disk and the next Power on resumes it. Cleared when it boots again
+   */
+  hibernated(name: string): Promise<boolean>
   discardSaveState(name: string): Promise<void>
   /** named save points, newest first */
   profiles(name: string): Promise<Profile[]>
