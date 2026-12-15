@@ -41,7 +41,9 @@ describe('Modal', () => {
     expect(onClosed).toHaveBeenCalledTimes(1)
   })
 
-  it("keeps Esc from reaching the app's own key handlers", () => {
+  // a bubble-phase listener behind the dialog. App's shortcuts don't rely on this, they check for
+  // an open dialog themselves
+  it('stops Esc at the dialog', () => {
     const behind = vi.fn()
     window.addEventListener('keydown', behind)
     try {
@@ -58,18 +60,22 @@ describe('Modal', () => {
   })
 
   it('focuses the first field, never a button, and gives focus back when it closes', () => {
+    // added by hand, so cleanup doesn't know about it
     const opener = document.createElement('button')
     document.body.append(opener)
-    opener.focus()
-    const { unmount } = render(
-      <Modal title="New VM" onClose={() => undefined} footer={<button>Create</button>}>
-        <input aria-label="VM name" />
-      </Modal>
-    )
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'VM name' }))
-    unmount()
-    expect(document.activeElement).toBe(opener)
-    opener.remove()
+    try {
+      opener.focus()
+      const { unmount } = render(
+        <Modal title="New VM" onClose={() => undefined} footer={<button>Create</button>}>
+          <input aria-label="VM name" />
+        </Modal>
+      )
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'VM name' }))
+      unmount()
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      opener.remove()
+    }
   })
 
   it('focuses the dialog itself when it has no field', () => {
