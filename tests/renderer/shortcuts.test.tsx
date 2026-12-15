@@ -37,7 +37,10 @@ describe('keyboard shortcuts', () => {
 
   it('leaves the arrows alone outside the library (#89)', async () => {
     const { user } = await renderApp()
-    document.body.focus()
+    // a tab in the detail pane, where the arrows belong to the page
+    const tab = screen.getAllByRole('tab')[0]
+    tab.focus()
+    expect(document.activeElement).toBe(tab)
     await user.keyboard('{ArrowDown}')
     expect(selectedName()).toBe('Kali')
   })
@@ -45,10 +48,15 @@ describe('keyboard shortcuts', () => {
   it('moves through the filtered list from the filter box', async () => {
     const { user } = await renderApp()
     await user.click(screen.getByRole('textbox', { name: 'Filter virtual machines' }))
-    await user.keyboard('in')
-    expect(library().getAllByRole('option').map((o) => o.querySelector('.row-name')?.textContent)).toEqual(['Windows 11'])
+    await user.keyboard('a')
+    expect(library().getAllByRole('option').map((o) => o.querySelector('.row-name')?.textContent)).toEqual(['Kali', 'Parrot Home'])
     await user.keyboard('{ArrowDown}')
-    expect(selectedName()).toBe('Windows 11')
+    expect(selectedName()).toBe('Parrot Home')
+    // the end of the filtered list, Windows 11 is hidden
+    await user.keyboard('{ArrowDown}')
+    expect(selectedName()).toBe('Parrot Home')
+    await user.keyboard('{ArrowUp}')
+    expect(selectedName()).toBe('Kali')
   })
 
   it('focuses the filter with Ctrl+F', async () => {
