@@ -118,6 +118,9 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase() // Wi
  */
 export const ISO_SETTLE_MS = 10_000
 
+/** a modified time further ahead than this is a wrong clock, not a file being written right now */
+const CLOCK_SLACK_MS = 60_000
+
 /**
  * true when the file was written to in the last ISO_SETTLE_MS. A file being written right now
  * can read a fraction of a millisecond ahead of Date.now() (file times are finer than ms), so a
@@ -127,7 +130,7 @@ export const ISO_SETTLE_MS = 10_000
 export function stillWriting(path: string, now: number = Date.now()): boolean {
   try {
     const age = now - statSync(path).mtimeMs
-    return age > -60_000 && age < ISO_SETTLE_MS
+    return age > -CLOCK_SLACK_MS && age < ISO_SETTLE_MS
   } catch {
     return false
   }

@@ -86,6 +86,7 @@ export function installMockApi(): void {
       accel: 'whpx',
       dataRoot: startRoot, // like the real app, a new data folder is only used after a restart
       isos: [...isos],
+      isosWriting: [],
       cpuCount: 24,
       totalRamMB: 31744
     }),

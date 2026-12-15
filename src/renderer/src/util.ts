@@ -1,10 +1,20 @@
 import type { VmConfig } from '@shared/config'
-import { HIBERNATE_LATE_MS, HIBERNATE_WAIT_MS, type DiskInfo, type HibernateEnd } from '@shared/ipc'
+import { HIBERNATE_LATE_MS, HIBERNATE_WAIT_MS, type DiskInfo, type HibernateEnd, type HostInfo } from '@shared/ipc'
 import type { Toast, ToastKind } from './components/Toasts'
 
 /** Electron wraps errors from ipcMain.handle, strip that so users see the real message. */
 export const errText = (e: unknown) =>
   String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
+/**
+ * Whether a VM's ISO is in the host's list, still being copied into the ISOs folder (left out of
+ * the list for now), or missing. Paths are compared without case, like Windows does.
+ */
+export function isoState(iso: string, host: Pick<HostInfo, 'isos' | 'isosWriting'>): 'listed' | 'copying' | 'missing' {
+  const same = (p: string) => p.toLowerCase() === iso.toLowerCase()
+  if (host.isos.some(same)) return 'listed'
+  return host.isosWriting.some(same) ? 'copying' : 'missing'
+}
 
 /** under the free space message when a save of a running VM is refused, next to Save anyway */
 export const SAVE_ANYWAY_NOTE =

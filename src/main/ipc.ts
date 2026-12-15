@@ -136,6 +136,7 @@ export function registerIpc(ctx: IpcContext): Backend {
       accel: qemuPath ? await detectAccel(qemuPath) : null,
       dataRoot: paths.root,
       isos,
+      isosWriting: writing,
       cpuCount: cpus().length,
       totalRamMB: Math.floor(totalmem() / 1024 / 1024)
     }

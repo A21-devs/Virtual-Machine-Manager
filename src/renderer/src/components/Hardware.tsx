@@ -1,7 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { VmConfig } from '@shared/config'
 import type { DiskInfo, HostInfo, VmStatus } from '@shared/ipc'
-import { diskGB, fileName, gb } from '../util'
+import { diskGB, fileName, gb, isoState } from '../util'
 import DiskTools from './DiskTools'
 import PortForwards, { type OtherVm } from './PortForwards'
 import type { PushToast } from './Toasts'
@@ -133,7 +133,11 @@ export default function Hardware(props: Props) {
                   {fileName(iso)}
                 </option>
               ))}
-              {form.iso && host && !host.isos.includes(form.iso) && <option value={form.iso}>{fileName(form.iso)} (missing)</option>}
+              {form.iso && host && isoState(form.iso, host) !== 'listed' && (
+                <option value={form.iso}>
+                  {fileName(form.iso)} ({isoState(form.iso, host) === 'copying' ? 'still copying' : 'missing'})
+                </option>
+              )}
             </select>
           </Row>
           <Row label="">
