@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { copyFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig } from '@shared/config'
-import { COPY_SUFFIX, importIso, listIsos, removeUnfinishedCopies, watchFolder } from '../src/main/isos'
+import { COPY_SUFFIX, ISO_SETTLE_MS, importIso, listIsos, removeUnfinishedCopies, stillWriting, watchFolder } from '../src/main/isos'
 import { COPY_HEADROOM } from '../src/main/space'
 
 // the real copy, unless a test holds one back to look at the state while it runs
@@ -21,29 +21,71 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 const vmWithIso = (name: string, iso: string) => ({ ...defaultConfig(name, 'C:\\VMs\\disks'), iso })
 
+/** a file the way a finished copy leaves it: modified a day ago, the source's time */
+function settled(path: string, data = ''): string {
+  writeFileSync(path, data)
+  const day = new Date(Date.now() - 86_400_000)
+  utimesSync(path, day, day)
+  return path
+}
+
 describe('listIsos', () => {
   it('lists .iso files in the folder, any case, and nothing else', () => {
-    writeFileSync(join(dir, 'a.iso'), '')
-    writeFileSync(join(dir, 'B.ISO'), '')
-    writeFileSync(join(dir, 'notes.txt'), '')
-    expect(listIsos(dir, []).sort()).toEqual([join(dir, 'B.ISO'), join(dir, 'a.iso')])
+    settled(join(dir, 'a.iso'))
+    settled(join(dir, 'B.ISO'))
+    settled(join(dir, 'notes.txt'))
+    expect(listIsos(dir, []).isos.sort()).toEqual([join(dir, 'B.ISO'), join(dir, 'a.iso')])
   })
 
   it('adds ISOs a VM uses from somewhere else, but only if they exist', () => {
     const elsewhere = 'D:\\Downloads\\debian.iso'
     const gone = 'D:\\Downloads\\old.iso'
-    const isos = listIsos(dir, [vmWithIso('a', elsewhere), vmWithIso('b', gone), vmWithIso('c', '')], (p) => p === elsewhere)
+    const { isos } = listIsos(dir, [vmWithIso('a', elsewhere), vmWithIso('b', gone), vmWithIso('c', '')], (p) => p === elsewhere)
     expect(isos).toEqual([elsewhere])
   })
 
   it('does not list an ISO twice when a VM points into the folder with other casing', () => {
-    writeFileSync(join(dir, 'kali.iso'), '')
-    const isos = listIsos(dir, [vmWithIso('a', join(dir, 'KALI.iso'))], () => true)
+    settled(join(dir, 'kali.iso'))
+    const { isos } = listIsos(dir, [vmWithIso('a', join(dir, 'KALI.iso'))], () => true)
     expect(isos).toEqual([join(dir, 'kali.iso')])
   })
 
   it('copes with a missing folder', () => {
-    expect(listIsos(join(dir, 'nope'), [])).toEqual([])
+    expect(listIsos(join(dir, 'nope'), [])).toEqual({ isos: [], writing: [] })
+  })
+
+  // #53: copied in with Explorer, the file has its final name and size from the start
+  it('leaves out an ISO written to a moment ago, and lists it once it has settled', () => {
+    const iso = join(dir, 'debian.iso')
+    writeFileSync(iso, 'half')
+    const now = Date.now()
+    expect(listIsos(dir, [], undefined, now)).toEqual({ isos: [], writing: [iso] })
+    expect(listIsos(dir, [], undefined, now + ISO_SETTLE_MS + 1000)).toEqual({ isos: [iso], writing: [] })
+  })
+
+  it('lists a finished copy right away, it has the source\'s older modified time', () => {
+    const iso = settled(join(dir, 'debian.iso'), 'done')
+    expect(listIsos(dir, [])).toEqual({ isos: [iso], writing: [] })
+  })
+
+  it("doesn't bring back an ISO being copied because a VM uses it", () => {
+    const iso = join(dir, 'debian.iso')
+    writeFileSync(iso, 'half')
+    expect(listIsos(dir, [vmWithIso('a', iso)], () => true)).toEqual({ isos: [], writing: [iso] })
+  })
+})
+
+describe('stillWriting', () => {
+  it('is false for a missing file', () => {
+    expect(stillWriting(join(dir, 'gone.iso'))).toBe(false)
+  })
+
+  it('is false for a modified time in the future, that is a clock problem, not a copy', () => {
+    const iso = join(dir, 'odd.iso')
+    writeFileSync(iso, '')
+    const later = new Date(Date.now() + 3_600_000)
+    utimesSync(iso, later, later)
+    expect(stillWriting(iso)).toBe(false)
   })
 })
 

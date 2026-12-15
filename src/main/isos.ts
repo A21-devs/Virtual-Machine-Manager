@@ -110,22 +110,62 @@ export function removeUnfinishedCopies(isosDir: string): string[] {
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase() // Windows paths
 
 /**
+ * How long after its last write a file in the ISOs folder still counts as being copied in.
+ * Explorer (CopyFileEx) makes the file at its full size right away, so the size says nothing.
+ * While it writes, the file's modified time is now, and when it's done it gets the source's
+ * modified time, which is almost always older. A copy that stalls for longer than this (a USB
+ * stick that hangs, a network share) still shows up early.
+ */
+export const ISO_SETTLE_MS = 10_000
+
+/** a modified time further ahead than this is a wrong clock, not a file being written right now */
+const CLOCK_SLACK_MS = 60_000
+
+/**
+ * true when the file was written to in the last ISO_SETTLE_MS. A file being written right now
+ * can read a fraction of a millisecond ahead of Date.now() (file times are finer than ms), so a
+ * little ahead still counts. Far in the future is a wrong clock somewhere, not a copy, and such a
+ * file would otherwise never show up.
+ */
+export function stillWriting(path: string, now: number = Date.now()): boolean {
+  try {
+    const age = now - statSync(path).mtimeMs
+    return age > -CLOCK_SLACK_MS && age < ISO_SETTLE_MS
+  } catch {
+    return false
+  }
+}
+
+export interface IsoList {
+  isos: string[]
+  /** .iso files in the folder left out because they may still be being copied in, see stillWriting */
+  writing: string[]
+}
+
+/**
  * Every .iso in the ISOs folder, plus ISOs a VM points at somewhere else on disk,
  * as long as that file still exists. Missing ones are left out so the UI can flag them.
+ * Files that were written to a moment ago are left out too, and listed in `writing` so the
+ * caller can look again once they've settled.
  */
-export function listIsos(isosDir: string, configs: VmConfig[], exists: (p: string) => boolean = existsSync): string[] {
-  let isos: string[] = []
+export function listIsos(isosDir: string, configs: VmConfig[], exists: (p: string) => boolean = existsSync, now: number = Date.now()): IsoList {
+  const isos: string[] = []
+  const writing: string[] = []
   try {
-    isos = readdirSync(isosDir)
-      .filter((f) => f.toLowerCase().endsWith('.iso'))
-      .map((f) => join(isosDir, f))
+    for (const f of readdirSync(isosDir)) {
+      if (!f.toLowerCase().endsWith('.iso')) continue
+      const p = join(isosDir, f)
+      if (stillWriting(p, now)) writing.push(p)
+      else isos.push(p)
+    }
   } catch {
     /* folder missing */
   }
   for (const c of configs) {
-    if (c.iso && !isos.some((i) => same(i, c.iso)) && exists(c.iso)) isos.push(c.iso)
+    // a VM set up with an ISO that is being copied over again must not bring it back early
+    if (c.iso && !isos.some((i) => same(i, c.iso)) && !writing.some((w) => same(w, c.iso)) && exists(c.iso)) isos.push(c.iso)
   }
-  return isos
+  return { isos, writing }
 }
 
 /**

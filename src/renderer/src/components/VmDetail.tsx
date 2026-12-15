@@ -10,7 +10,7 @@ import { forwardError, type OtherVm } from './PortForwards'
 import Profiles from './Profiles'
 import Sparkline from './Sparkline'
 import type { PushToast } from './Toasts'
-import { errText, fileName, gb, hardDiskText, statusLabel, workLabel, type DiskRead } from '../util'
+import { errText, fileName, gb, hardDiskText, isoState, statusLabel, workLabel, type DiskRead } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -213,7 +213,8 @@ function Summary({
     }
   }
 
-  const isoMissing = Boolean(vm.iso) && host !== null && !host.isos.includes(vm.iso)
+  const iso = vm.iso && host ? isoState(vm.iso, host) : 'listed'
+  const isoMissing = iso === 'missing'
   const rows: [string, React.ReactNode][] = [
     ['Guest OS', vm.os === 'linux' ? 'Linux' : vm.os === 'windows' ? 'Windows' : 'Other'],
     ['Processors', `${vm.cpus} cores`],
@@ -224,7 +225,7 @@ function Summary({
       vm.iso ? (
         <span className={isoMissing ? 'warn-text' : ''} title={vm.iso}>
           {fileName(vm.iso)}
-          {isoMissing ? ' (file missing)' : vm.bootFromIso ? ' · boots first' : ''}
+          {isoMissing ? ' (file missing)' : iso === 'copying' ? ' (still copying)' : vm.bootFromIso ? ' · boots first' : ''}
         </span>
       ) : (
         'Empty'

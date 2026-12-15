@@ -9,7 +9,7 @@ import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, re
 import { runAutostart } from './autostart'
 import { watchHibernate } from './saveWatch'
 import { GuestSetupServer } from './guestSetup'
-import { importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
+import { ISO_SETTLE_MS, importIso, listIsos, removeUnfinishedCopies, watchFolder } from './isos'
 import { detectAccel, findQemu, qemuVersion, showInFolderError, type DataPaths } from './paths'
 import { portState } from './ports'
 import { PREVIEW_WIDTH, PreviewCache } from './preview'
@@ -104,6 +104,16 @@ export function registerIpc(ctx: IpcContext): Backend {
 
   // new or removed ISOs show up without restarting the app
   const stopIsoWatch = watchFolder(paths.isos, () => send('host:changed'))
+  // an ISO left out of the list because it was still being written: nothing in the folder may
+  // change once the copy is done (it only gets its old modified time back), so look again later
+  let isoRecheck: NodeJS.Timeout | null = null
+  const recheckIsos = () => {
+    if (isoRecheck) return
+    isoRecheck = setTimeout(() => {
+      isoRecheck = null
+      send('host:changed')
+    }, ISO_SETTLE_MS)
+  }
 
   // CPU and memory of each running VM, every 2 s. Idle while nothing runs.
   const usage = new UsageSampler(() => runner.pids(), (u) => send('vm:usage', u))
@@ -117,7 +127,8 @@ export function registerIpc(ctx: IpcContext): Backend {
 
   ipcMain.handle('host', async (): Promise<HostInfo> => {
     const qemuPath = qemu()
-    const isos = listIsos(paths.isos, listConfigs(paths))
+    const { isos, writing } = listIsos(paths.isos, listConfigs(paths))
+    if (writing.length > 0) recheckIsos()
     return {
       appVersion: app.getVersion(),
       qemuPath,
@@ -125,6 +136,7 @@ export function registerIpc(ctx: IpcContext): Backend {
       accel: qemuPath ? await detectAccel(qemuPath) : null,
       dataRoot: paths.root,
       isos,
+      isosWriting: writing,
       cpuCount: cpus().length,
       totalRamMB: Math.floor(totalmem() / 1024 / 1024)
     }
@@ -468,6 +480,7 @@ export function registerIpc(ctx: IpcContext): Backend {
     },
     dispose: () => {
       stopIsoWatch()
+      if (isoRecheck) clearTimeout(isoRecheck)
       usage.stop()
     }
   }

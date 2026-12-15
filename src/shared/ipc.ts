@@ -52,6 +52,8 @@ export interface HostInfo {
   accel: 'whpx' | 'tcg' | null
   dataRoot: string
   isos: string[]
+  /** .iso files in the ISOs folder left out of isos because they look like they're still being copied in */
+  isosWriting: string[]
   cpuCount: number
   totalRamMB: number
 }
