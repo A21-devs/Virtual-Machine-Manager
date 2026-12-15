@@ -235,14 +235,14 @@ export class Profiles {
       rmSync(this.shotFile(cfg.name, tag), { force: true })
       throw new Error(`${cfg.name} was turned off before the guest finished saving, so no profile was made.`)
     }
+    // the live disk is hibernated now, until the boot below. That boot may wait or not happen at
+    // all during a quit, and the snapshot can still fail
+    this.markHibernated(cfg.name)
 
     await this.runner.img().snapshotCreate(cfg.diskPath, tag)
     const meta = this.readMeta(cfg.name)
     meta[tag] = { label: clean, note, created: Date.now(), session: true }
     this.writeMeta(cfg.name, meta)
-    // the live disk is hibernated too until the boot below, which may wait or not happen at all
-    // during a quit
-    this.markHibernated(cfg.name)
     // pick up right where it was, so saving a profile doesn't end the session. During a quit that
     // no longer waits for this save, the boot waits for Don't quit: the profile is made either way
     await this.runner.startAfterWork(cfg)

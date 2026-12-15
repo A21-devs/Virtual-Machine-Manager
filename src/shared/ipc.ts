@@ -222,7 +222,7 @@ export interface VmmApi {
   hasSaveState(name: string): Promise<boolean>
   /**
    * true while the VM is off after a Save state that hibernated the guest (WHPX): its session is on
-   * its own disk and the next Power on resumes it. Cleared when it boots again
+   * its own disk and the next Power on resumes it. Cleared once it runs again
    */
   hibernated(name: string): Promise<boolean>
   discardSaveState(name: string): Promise<void>

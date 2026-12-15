@@ -56,6 +56,13 @@ describe('saving a session profile', () => {
     expect(profiles.isHibernated(cfg.name)).toBe(true)
   })
 
+  it('marks it even when the snapshot fails, the guest has hibernated by then', async () => {
+    const { cfg, profiles, snapshotCreate } = setup('guest')
+    snapshotCreate.mockRejectedValueOnce(new Error('qemu-img: Failed to get "write" lock'))
+    await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/write" lock/)
+    expect(profiles.isHibernated(cfg.name)).toBe(true)
+  })
+
   it("doesn't mark it when the guest was turned off from outside mid-save", async () => {
     const { cfg, profiles } = setup('host')
     await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/turned off before the guest finished/)

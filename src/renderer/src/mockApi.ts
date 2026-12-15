@@ -19,8 +19,8 @@ export function installMockApi(): void {
   const states: Record<string, VmRuntimeState> = {}
   const stateListeners = new Set<(s: VmRuntimeState) => void>()
   const emit = (s: VmRuntimeState) => {
-    // like the real backend: any boot uses up a hibernated session
-    if (s.status === 'starting') hibernated.delete(s.name)
+    // like the real backend: any boot uses up a hibernated session, once QEMU is really up
+    if (s.status === 'running' || s.status === 'paused') hibernated.delete(s.name)
     states[s.name] = s
     stateListeners.forEach((cb) => cb(s))
   }

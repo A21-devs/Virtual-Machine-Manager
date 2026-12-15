@@ -73,8 +73,9 @@ export function registerIpc(ctx: IpcContext): Backend {
 
   runner.on('state', (s) => {
     if (s.status === 'off') previews.forget(s.name)
-    // any boot resumes a hibernated guest (or throws its session away), either way it's used up
-    if (s.status === 'starting') profiles.clearHibernated(s.name)
+    // any boot resumes a hibernated guest (or throws its session away), either way it's used up.
+    // Not at 'starting': a QEMU that exits during boot never ran the guest, the session is still there
+    if (s.status === 'running' || s.status === 'paused') profiles.clearHibernated(s.name)
     send('vm:state', s)
   })
   runner.on('crash', (c) => send('vm:crash', c))
