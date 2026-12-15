@@ -27,8 +27,6 @@ export default defineConfig({
           include: ['tests/renderer/**/*.test.tsx'],
           environment: 'jsdom',
           setupFiles: ['tests/renderer/setup.ts'],
-          // the components import styles.css through App/main only, but a stray import shouldn't fail a test
-          css: false,
           testTimeout: 5000
         }
       }

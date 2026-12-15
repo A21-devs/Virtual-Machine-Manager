@@ -32,10 +32,17 @@ describe('DiskTools', () => {
 
   it('shows the size bar and buttons once the hold is gone', () => {
     installVmm()
-    renderTools()
-    expect(screen.getByRole('img', { name: /up to 64 GB/ })).toBeTruthy()
+    const toast = vi.fn()
+    const props = { vm, status: 'off' as const, readError: null, onReload: vi.fn(), dirty: false, toast, onChanged: vi.fn() }
+    // while held, VmDetail finds no file at the disk path
+    const { rerender } = render(<DiskTools {...props} info={{ ...info, exists: false, virtualBytes: 0, actualBytes: 0 }} diskHold="Kali's disk is still away." />)
+    expect(screen.queryByRole('img')).toBeNull()
+    // the hold clears and VmDetail reads the disk again, now at a bigger size than the config says
+    rerender(<DiskTools {...props} info={{ ...info, virtualBytes: 80 * GB }} diskHold={null} />)
+    expect(screen.getByRole('img', { name: /up to 80 GB/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Compact' })).toHaveProperty('disabled', false)
-    // nothing typed yet, the field still holds the current size
+    // the Grow field follows the size the file has now, so Grow stays off until a bigger one is typed
+    expect(screen.getByRole('spinbutton', { name: 'New disk size' })).toHaveProperty('value', '80')
     expect(screen.getByRole('button', { name: 'Grow disk' })).toHaveProperty('disabled', true)
   })
 
