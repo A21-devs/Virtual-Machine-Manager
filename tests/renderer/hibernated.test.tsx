@@ -34,8 +34,13 @@ describe('a VM put away hibernated', () => {
     await screen.findByText('The guest hibernated. Power on resumes what was open')
     await user.click(screen.getByRole('tab', { name: 'Hardware' }))
     const [, ram] = screen.getAllByRole('slider')
+    // the live region is there, empty, before anything is changed, so the warning gets announced
+    // the sliders' <output>s are status regions too
+    const region = screen.getAllByRole('status').find((r) => r.tagName === 'DIV' && r.closest('.hardware'))!
+    expect(region.textContent).toBe('')
     fireEvent.change(ram, { target: { value: '8192' } })
     const warning = screen.getByText(/Changing the memory can make it fail to resume/)
+    expect(warning).toBe(region)
     expect(warning.textContent).toMatch(/^Windows 11 is hibernated with its session saved on its disk\./)
     expect(warning.getAttribute('role')).toBe('status')
     await user.click(screen.getByRole('button', { name: 'Save' }))

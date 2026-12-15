@@ -241,11 +241,10 @@ export default function Hardware(props: Props) {
         </Group>
       </fieldset>
 
-      {props.resumeWarning && dirty && (
-        <div className="notice" role="status">
-          {props.resumeWarning}
-        </div>
-      )}
+      {/* always there, so screen readers announce the warning when it's filled in. Empty takes no room */}
+      <div className={props.resumeWarning ? 'notice' : undefined} role="status">
+        {props.resumeWarning}
+      </div>
       <div className="form-actions">
         <button className="btn danger-ghost" disabled={locked} onClick={onDelete}>
           Remove from library
