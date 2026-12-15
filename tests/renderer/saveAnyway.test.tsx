@@ -42,7 +42,7 @@ describe('Save anyway on the Profiles tab', () => {
     const user = userEvent.setup()
     render(<Tab />)
     await saveRefused(user, 'tools set up', 'burp')
-    expect(screen.getByText(new RegExp(ROOM.slice(0, 30)))).toBeTruthy()
+    expect(screen.getByText((_, el) => el?.tagName === 'PRE' && Boolean(el.textContent?.startsWith(ROOM)))).toBeTruthy()
     expect(screen.queryByText('That did not work')).toBeNull()
     expect(screen.getByRole('button', { name: 'Save anyway' })).toBeTruthy()
   })
@@ -53,9 +53,11 @@ describe('Save anyway on the Profiles tab', () => {
     const user = userEvent.setup()
     render(<Tab />)
     await saveRefused(user, 'tools set up', 'burp')
-    await user.click(screen.getByRole('button', { name: 'Save anyway' }))
+    // a double click: the first click closes the toast, so the second has nothing to hit
+    await user.dblClick(screen.getByRole('button', { name: 'Save anyway' }))
     expect(screen.queryByRole('button', { name: 'Save anyway' })).toBeNull()
     await screen.findByText(/Saved "tools set up"/)
+    // the refused save and one retry
     expect(takeProfile).toHaveBeenCalledTimes(2)
     expect(takeProfile).toHaveBeenLastCalledWith('Kali', 'tools set up', 'burp', true)
   })
