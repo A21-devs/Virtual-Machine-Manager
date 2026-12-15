@@ -40,6 +40,8 @@ interface Props {
   others: OtherVm[]
   /** why the VM's disk isn't back in place, for the disk tools */
   diskHold: string | null
+  /** the VM is hibernated and the form changes hardware the resume can trip over (#30) */
+  resumeWarning: string | null
 }
 
 export default function Hardware(props: Props) {
@@ -239,6 +241,11 @@ export default function Hardware(props: Props) {
         </Group>
       </fieldset>
 
+      {props.resumeWarning && dirty && (
+        <div className="notice" role="status">
+          {props.resumeWarning}
+        </div>
+      )}
       <div className="form-actions">
         <button className="btn danger-ghost" disabled={locked} onClick={onDelete}>
           Remove from library

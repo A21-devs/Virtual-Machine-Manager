@@ -1,0 +1,70 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import App from '@renderer/App'
+import { installVmm } from './vmm'
+
+// in the mock, Windows 11 starts out put away hibernated and Kali doesn't
+
+async function openVm(name: string, hibernated: boolean) {
+  const vmm = installVmm({ hibernated: async (n) => hibernated && n === name })
+  const save = vi.spyOn(vmm, 'save')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const user = userEvent.setup()
+  render(<App />)
+  const library = within(await screen.findByRole('listbox', { name: 'Virtual machines' }))
+  await user.click(await library.findByRole('option', { name: new RegExp(`^${name}`) }))
+  return { user, save, confirm }
+}
+
+describe('a VM put away hibernated', () => {
+  it('says so on the Summary tab', async () => {
+    await openVm('Windows 11', true)
+    expect(await screen.findByText('The guest hibernated. Power on resumes what was open')).toBeTruthy()
+  })
+
+  it('shows nothing extra for a VM that is just off', async () => {
+    await openVm('Kali', false)
+    await screen.findByText('Guest OS')
+    expect(screen.queryByText(/The guest hibernated/)).toBeNull()
+  })
+
+  it('warns on the Hardware tab before memory is changed, and asks before saving', async () => {
+    const { user, save, confirm } = await openVm('Windows 11', true)
+    await screen.findByText('The guest hibernated. Power on resumes what was open')
+    await user.click(screen.getByRole('tab', { name: 'Hardware' }))
+    const [, ram] = screen.getAllByRole('slider')
+    fireEvent.change(ram, { target: { value: '8192' } })
+    const warning = screen.getByText(/Changing the memory can make it fail to resume/)
+    expect(warning.textContent).toMatch(/^Windows 11 is hibernated with its session saved on its disk\./)
+    expect(warning.getAttribute('role')).toBe('status')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Changing the memory can make it fail to resume[\s\S]*Save the changes anyway\?$/))
+    // answered no
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('saves without asking when only safe things change', async () => {
+    const { user, save, confirm } = await openVm('Windows 11', true)
+    await screen.findByText('The guest hibernated. Power on resumes what was open')
+    await user.click(screen.getByRole('tab', { name: 'Hardware' }))
+    const name = screen.getByDisplayValue('Windows 11')
+    await user.clear(name)
+    await user.type(name, 'Win 11')
+    expect(screen.queryByText(/can make it fail to resume/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalled()
+  })
+
+  it("doesn't warn about hardware changes when the VM isn't hibernated", async () => {
+    const { user, save, confirm } = await openVm('Kali', false)
+    await user.click(await screen.findByRole('tab', { name: 'Hardware' }))
+    const [, ram] = screen.getAllByRole('slider')
+    fireEvent.change(ram, { target: { value: '4096' } })
+    expect(screen.queryByText(/can make it fail to resume/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalled()
+  })
+})

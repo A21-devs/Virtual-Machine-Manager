@@ -10,7 +10,7 @@ import { forwardError, type OtherVm } from './PortForwards'
 import Profiles from './Profiles'
 import Sparkline from './Sparkline'
 import type { PushToast } from './Toasts'
-import { errText, fileName, gb, hardDiskText, isoState, statusLabel, workLabel, type DiskRead } from '../util'
+import { andList, errText, fileName, gb, hardDiskText, isoState, resumeRisks, statusLabel, workLabel, type DiskRead } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -72,6 +72,25 @@ export default function VmDetail(props: Props) {
     }
   }, [vm.name, vm.diskSizeGB, status, props.diskHold, diskReads])
   const read = diskRead?.name === vm.name ? diskRead : null
+  // put away with a Save state that hibernated the guest (#97). Read again on every power change:
+  // the marker is set when the guest powers off and cleared once it runs again
+  const [hibernated, setHibernated] = useState<{ name: string; is: boolean } | null>(null)
+  useEffect(() => {
+    let live = true
+    window.vmm.hibernated(vm.name).then(
+      (is) => live && setHibernated({ name: vm.name, is }),
+      () => live && setHibernated({ name: vm.name, is: false })
+    )
+    return () => {
+      live = false
+    }
+  }, [vm.name, status])
+  const isHibernated = hibernated?.name === vm.name && hibernated.is
+  // hardware edits that can keep the saved session from resuming (#30)
+  const risks = isHibernated ? resumeRisks(vm, form) : []
+  const resumeWarning = risks.length
+    ? `${vm.name} is hibernated with its session saved on its disk. Changing the ${andList(risks)} can make it fail to resume, and that session is lost. To keep it, power it on and shut it down from inside first.`
+    : null
   const disk = read?.info ?? null
   // the size is only used to make the disk file. Once there is one (or it's held at its base after a
   // failed linked clone) Grow disk is the way to change it, and a number saved here would only be wrong
@@ -90,9 +109,14 @@ export default function VmDetail(props: Props) {
   // same rule as the Save button on the Hardware tab
   const canSave = dirty && !nameError && !diskError && !argsError && !forwardsInvalid && !locked
 
+  const saveForm = () => {
+    if (resumeWarning && !confirm(`${resumeWarning}\n\nSave the changes anyway?`)) return
+    onSave(form, vm.name)
+  }
+
   // Ctrl+S saves the hardware form from any tab
   const save = useRef(() => {})
-  save.current = () => canSave && onSave(form, vm.name)
+  save.current = () => canSave && saveForm()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
@@ -137,7 +161,7 @@ export default function VmDetail(props: Props) {
       </nav>
 
       <div className="tab-body">
-        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} disk={read ? (read.info ?? 'unreadable') : 'reading'} />}
+        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} disk={read ? (read.info ?? 'unreadable') : 'reading'} hibernated={isHibernated} />}
         {tab === 'hardware' && (
           <Hardware
             form={form}
@@ -154,7 +178,8 @@ export default function VmDetail(props: Props) {
             reloadDisk={reloadDisk}
             argsError={argsError}
             forwardsInvalid={forwardsInvalid}
-            onSave={() => onSave(form, vm.name)}
+            onSave={saveForm}
+            resumeWarning={resumeWarning}
             onRevert={() => setForm(vm)}
             onDelete={() => onDelete(vm.name)}
             vm={vm}
@@ -165,7 +190,7 @@ export default function VmDetail(props: Props) {
             diskHold={props.diskHold}
           />
         )}
-        {tab === 'profiles' && <Profiles vm={vm} status={status} work={props.work} workTag={props.workTag} toast={props.toast} onNeedsSetup={props.onNeedsSetup} diskHold={props.diskHold} />}
+        {tab === 'profiles' && <Profiles vm={vm} status={status} work={props.work} workTag={props.workTag} toast={props.toast} onNeedsSetup={props.onNeedsSetup} diskHold={props.diskHold} hibernated={isHibernated} />}
         {tab === 'log' && <LogView name={vm.name} status={status} toast={props.toast} />}
       </div>
     </main>
@@ -178,7 +203,8 @@ function Summary({
   host,
   usage,
   diskHold,
-  disk
+  disk,
+  hibernated
 }: {
   vm: VmConfig
   status: VmStatus
@@ -186,6 +212,8 @@ function Summary({
   usage: VmUsage[]
   diskHold: string | null
   disk: DiskRead
+  /** off with a hibernated session on its disk, see window.vmm.hibernated */
+  hibernated: boolean
 }) {
   const [hasSave, setHasSave] = useState(false)
   const [discarding, setDiscarding] = useState(false)
@@ -253,6 +281,8 @@ function Summary({
       </span>
     ])
   }
+  // only while off: once it runs the marker is cleared, but the status can change first
+  if (hibernated && status === 'off') rows.splice(1, 0, ['Saved session', 'The guest hibernated. Power on resumes what was open'])
   // first, it's the one thing about this VM that needs doing before anything else
   if (diskHold) rows.unshift(['Power on', <span className="warn-text">Not possible until its disk is back in place. {diskHold}</span>])
   return (
