@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { defaultConfig } from '@shared/config'
@@ -58,5 +58,36 @@ describe('Save anyway on the Profiles tab', () => {
     await screen.findByText(/Saved "tools set up"/)
     expect(takeProfile).toHaveBeenCalledTimes(2)
     expect(takeProfile).toHaveBeenLastCalledWith('Kali', 'tools set up', 'burp', true)
+  })
+
+  it('retries with the name and note it was asked with, and keeps text typed since', async () => {
+    const takeProfile = refusedOnce()
+    installVmm({ takeProfile })
+    const user = userEvent.setup()
+    render(<Tab />)
+    await saveRefused(user, 'tools set up', 'burp')
+    const name = screen.getByRole('textbox', { name: 'Profile name' })
+    const note = screen.getByRole('textbox', { name: 'Profile note' })
+    await user.clear(name)
+    await user.type(name, 'next one')
+    await user.clear(note)
+    await user.type(note, 'later')
+    await user.click(screen.getByRole('button', { name: 'Save anyway' }))
+    await screen.findByText(/Saved "tools set up"/)
+    expect(takeProfile).toHaveBeenLastCalledWith('Kali', 'tools set up', 'burp', true)
+    expect(name).toHaveProperty('value', 'next one')
+    expect(note).toHaveProperty('value', 'later')
+  })
+
+  it('clears the fields after Save anyway when they still hold what was saved', async () => {
+    installVmm({ takeProfile: refusedOnce() })
+    const user = userEvent.setup()
+    render(<Tab />)
+    await saveRefused(user, 'tools set up', 'burp')
+    // a failed save leaves the fields as they were
+    expect(screen.getByRole('textbox', { name: 'Profile name' })).toHaveProperty('value', 'tools set up')
+    await user.click(screen.getByRole('button', { name: 'Save anyway' }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Profile name' })).toHaveProperty('value', ''))
+    expect(screen.getByRole('textbox', { name: 'Profile note' })).toHaveProperty('value', '')
   })
 })
