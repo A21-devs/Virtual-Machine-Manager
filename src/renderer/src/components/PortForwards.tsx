@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { validPort, type PortForward } from '@shared/config'
 import type { PortState, VmStatus } from '@shared/ipc'
@@ -138,8 +138,9 @@ export default function PortForwards({ forwards, onChange, checkPorts, others }:
 
   // the ref only covers a pick that is still running. Asking the PC is quick, so the second click
   // of a double click usually comes after the first row is in and would add another one on the
-  // next port. detail is 2 for that click (0 for Enter or Space, which never double up)
-  const addClick = (e: MouseEvent, f: PortForward) => {
+  // next port. detail is 2 for that click. Enter and Space give 0, so each press still adds a row
+  // (holding Enter down repeats the click and adds one per repeat, like any held key)
+  const addClick = (e: ReactMouseEvent, f: PortForward) => {
     if (e.detail > 1) return
     add(f)
   }
