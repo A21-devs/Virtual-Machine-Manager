@@ -73,6 +73,9 @@ export function registerIpc(ctx: IpcContext): Backend {
 
   runner.on('state', (s) => {
     if (s.status === 'off') previews.forget(s.name)
+    // any boot resumes a hibernated guest (or throws its session away), either way it's used up.
+    // Not at 'starting': a QEMU that exits during boot never ran the guest, the session is still there
+    if (s.status === 'running' || s.status === 'paused') profiles.clearHibernated(s.name)
     send('vm:state', s)
   })
   runner.on('crash', (c) => send('vm:crash', c))
@@ -254,6 +257,8 @@ export function registerIpc(ctx: IpcContext): Backend {
     notBusy(name)
     if (runner.state(name).status !== 'off') throw new Error('Turn the VM off before deleting it')
     deleteConfig(paths, name) // the disk file is kept on purpose
+    // the profiles folder is kept with the disk, but a new VM by this name starts out not saved
+    profiles.clearHibernated(name)
     try {
       deleteLog(paths.logs, name)
     } catch (e) {
@@ -343,6 +348,9 @@ export function registerIpc(ctx: IpcContext): Backend {
       name,
       (end) => {
         release()
+        // before the renderer hears of it, so it reads the new state when it asks.
+        // 'host' (turned off from outside first) leaves an image the guest throws away
+        if (end.how === 'guest' || end.how === 'late') profiles.markHibernated(name)
         // still running: a crash from here on is news again, like after a profile save's timeout
         if (end.how === 'timeout') runner.markExpectedExit(name, false)
         send('vm:hibernate-end', end)
@@ -358,6 +366,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   ipcMain.handle('guestSetupCommand', () => guestSetup.command())
 
   ipcMain.handle('hasSaveState', (_e, name: string) => runner.hasSaveState(byName(name)))
+  ipcMain.handle('hibernated', (_e, name: string) => profiles.isHibernated(byName(name).name))
 
   ipcMain.handle('discardSaveState', async (_e, name: string) => {
     notBusy(name)

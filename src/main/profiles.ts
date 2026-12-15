@@ -99,6 +99,30 @@ export class Profiles {
     return join(this.dir(vm), `${tag}.png`)
   }
 
+  private hibernatedFile(vm: string): string {
+    return join(this.dir(vm), 'hibernated.json')
+  }
+
+  /**
+   * Remembers that the VM was put away with a toolbar Save state that hibernated the guest: QEMU
+   * is off, but the guest's disk holds its whole session and the next boot resumes it. Nothing
+   * else on the host shows that. Cleared by the next start (see clearHibernated).
+   */
+  markHibernated(vm: string): void {
+    mkdirSync(this.dir(vm), { recursive: true })
+    writeFileSync(this.hibernatedFile(vm), JSON.stringify({ at: Date.now() }), 'utf8')
+  }
+
+  /** the VM booted (which resumes or throws away the hibernated session) or was removed */
+  clearHibernated(vm: string): void {
+    rmSync(this.hibernatedFile(vm), { force: true })
+  }
+
+  /** true while the VM is off with a hibernated session on its disk, see markHibernated */
+  isHibernated(vm: string): boolean {
+    return existsSync(this.hibernatedFile(vm))
+  }
+
   private readMeta(vm: string): MetaFile {
     try {
       return JSON.parse(readFileSync(join(this.dir(vm), 'profiles.json'), 'utf8')) as MetaFile
@@ -162,15 +186,20 @@ export class Profiles {
     })
   }
 
-  /** qemu-img snapshot -c on the powered-off disk. Launching it later rolls back and boots cold. */
+  /**
+   * qemu-img snapshot -c on the powered-off disk. Launching it later rolls back and boots cold,
+   * unless the guest was put away hibernated: then the disk holds the session and launching it
+   * resumes that, so it is a session profile.
+   */
   private async takeDisk(cfg: VmConfig, label: string, note: string): Promise<Profile> {
     if (!existsSync(cfg.diskPath)) throw new Error(`${cfg.name} has no disk yet. Power it on once first.`)
     const tag = `p${Date.now().toString(36)}`
+    const session = this.isHibernated(cfg.name)
     await this.runner.img().snapshotCreate(cfg.diskPath, tag)
     const meta = this.readMeta(cfg.name)
-    meta[tag] = { label, note, created: Date.now() }
+    meta[tag] = session ? { label, note, created: Date.now(), session: true } : { label, note, created: Date.now() }
     this.writeMeta(cfg.name, meta)
-    return { tag, label, note, created: meta[tag].created, kind: 'disk', hasShot: false }
+    return { tag, label, note, created: meta[tag].created, kind: session ? 'session' : 'disk', hasShot: false }
   }
 
   /**
@@ -206,6 +235,9 @@ export class Profiles {
       rmSync(this.shotFile(cfg.name, tag), { force: true })
       throw new Error(`${cfg.name} was turned off before the guest finished saving, so no profile was made.`)
     }
+    // the live disk is hibernated now, until the boot below. That boot may wait or not happen at
+    // all during a quit, and the snapshot can still fail
+    this.markHibernated(cfg.name)
 
     await this.runner.img().snapshotCreate(cfg.diskPath, tag)
     const meta = this.readMeta(cfg.name)
@@ -312,7 +344,7 @@ export class Profiles {
     // so the two merge without clashing, and the renamed VM's entries win.
     const merged = { ...this.readMeta(to), ...this.readMeta(from) }
     for (const f of readdirSync(this.dir(from))) {
-      if (f.endsWith('.png')) renameSync(join(this.dir(from), f), join(this.dir(to), f))
+      if (f.endsWith('.png') || f === 'hibernated.json') renameSync(join(this.dir(from), f), join(this.dir(to), f))
     }
     this.writeMeta(to, merged)
     rmSync(this.dir(from), { recursive: true, force: true })

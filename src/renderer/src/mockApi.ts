@@ -19,11 +19,15 @@ export function installMockApi(): void {
   const states: Record<string, VmRuntimeState> = {}
   const stateListeners = new Set<(s: VmRuntimeState) => void>()
   const emit = (s: VmRuntimeState) => {
+    // like the real backend: any boot uses up a hibernated session, once QEMU is really up
+    if (s.status === 'running' || s.status === 'paused') hibernated.delete(s.name)
     states[s.name] = s
     stateListeners.forEach((cb) => cb(s))
   }
   const later = (ms: number, fn: () => void) => setTimeout(fn, ms)
   const saved = new Set<string>(['Parrot Home'])
+  // VMs put away with a hibernate save, like the marker the real backend keeps. Windows 11 starts that way
+  const hibernated = new Set<string>(['Windows 11'])
   const day = 86_400_000
   const profiles: Record<string, Profile[]> = {
     Kali: [
@@ -133,10 +137,14 @@ export function installMockApi(): void {
       notBusy(name)
       if (driveFull && !anyway) throw noRoom(name)
       // the mock pretends to be WHPX: the guest hibernates and powers off by itself
-      later(1500, () => emit({ name, status: 'off', pid: null, startedAt: null }))
+      later(1500, () => {
+        hibernated.add(name)
+        emit({ name, status: 'off', pid: null, startedAt: null })
+      })
       return { method: 'hibernate' }
     },
     hasSaveState: async (name) => saved.has(name),
+    hibernated: async (name) => hibernated.has(name),
     discardSaveState: async (name) => void saved.delete(name),
     // a real held VM lists no profiles (its disk isn't there to read), the mock keeps them so the
     // disabled Launch and Delete can be looked at with ?held=
@@ -144,7 +152,8 @@ export function installMockApi(): void {
     takeProfile: async (name, label, note, anyway) => {
       if (holds[name]) throw new Error(holds[name])
       if (!running(name)) {
-        const p: Profile = { tag: `p${Date.now().toString(36)}`, label: label.trim(), note: note.trim(), created: Date.now(), kind: 'disk', hasShot: false }
+        const kind = hibernated.has(name) ? 'session' : 'disk'
+        const p: Profile = { tag: `p${Date.now().toString(36)}`, label: label.trim(), note: note.trim(), created: Date.now(), kind, hasShot: false }
         profiles[name] = [p, ...(profiles[name] ?? [])]
         return p
       }

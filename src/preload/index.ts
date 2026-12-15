@@ -34,6 +34,7 @@ const api: VmmApi = {
   diskHolds: () => ipcRenderer.invoke('diskHolds'),
   saveState: (name, anyway) => ipcRenderer.invoke('saveState', name, anyway === true),
   hasSaveState: (name) => ipcRenderer.invoke('hasSaveState', name),
+  hibernated: (name) => ipcRenderer.invoke('hibernated', name),
   discardSaveState: (name) => ipcRenderer.invoke('discardSaveState', name),
   guestSetupCommand: () => ipcRenderer.invoke('guestSetupCommand'),
   profiles: (name) => ipcRenderer.invoke('profiles', name),

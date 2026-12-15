@@ -48,6 +48,27 @@ describe('saving a session profile', () => {
     expect(runner.startAfterWork).toHaveBeenCalledWith(cfg)
   })
 
+  it('marks the VM hibernated until the boot after the snapshot clears it', async () => {
+    const { cfg, profiles, runner } = setup('guest')
+    // the boot is what clears it (ipc does that on 'starting'), here it never comes
+    runner.startAfterWork.mockImplementation(async () => 'put off')
+    await profiles.take(cfg, 'work', '')
+    expect(profiles.isHibernated(cfg.name)).toBe(true)
+  })
+
+  it('marks it even when the snapshot fails, the guest has hibernated by then', async () => {
+    const { cfg, profiles, snapshotCreate } = setup('guest')
+    snapshotCreate.mockRejectedValueOnce(new Error('qemu-img: Failed to get "write" lock'))
+    await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/write" lock/)
+    expect(profiles.isHibernated(cfg.name)).toBe(true)
+  })
+
+  it("doesn't mark it when the guest was turned off from outside mid-save", async () => {
+    const { cfg, profiles } = setup('host')
+    await expect(profiles.take(cfg, 'work', '')).rejects.toThrow(/turned off before the guest finished/)
+    expect(profiles.isHibernated(cfg.name)).toBe(false)
+  })
+
   it('refuses before asking the guest to hibernate when the drive is too full', async () => {
     const { cfg, profiles, runner, snapshotCreate } = setup('guest', 1024 ** 3)
     vi.mocked(agentHibernate).mockClear()
