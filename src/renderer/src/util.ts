@@ -7,6 +7,25 @@ export const errText = (e: unknown) =>
   String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 /**
+ * The hardware changes a hibernated guest is likely to notice when it resumes (#30), as labels for
+ * a sentence. A resume with different RAM, CPUs or devices tends to fail or fall back to a cold
+ * boot, and the saved session is lost. Name, ISO, ports, startup and display window are safe.
+ */
+export function resumeRisks(saved: VmConfig, form: VmConfig): string[] {
+  const risks: string[] = []
+  if (form.cpus !== saved.cpus) risks.push('processor cores')
+  if (form.ramMB !== saved.ramMB) risks.push('memory')
+  if (form.diskBus !== saved.diskBus) risks.push('disk controller')
+  if (form.firmware !== saved.firmware) risks.push('firmware')
+  if (form.network !== saved.network || form.nic !== saved.nic) risks.push('network card')
+  if (form.video !== saved.video) risks.push('display adapter')
+  return risks
+}
+
+/** "a", "a and b", "a, b and c" */
+export const andList = (items: string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`)
+
+/**
  * Whether a VM's ISO is in the host's list, still being copied into the ISOs folder (left out of
  * the list for now), or missing. Paths are compared without case, like Windows does.
  */
