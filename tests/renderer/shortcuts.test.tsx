@@ -1,0 +1,59 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import App from '@renderer/App'
+import { installVmm } from './vmm'
+
+// the mock's library: Kali, Parrot Home, Windows 11, in that order. Kali is selected first
+
+async function renderApp() {
+  const vmm = installVmm()
+  const start = vi.spyOn(vmm, 'start')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const user = userEvent.setup()
+  render(<App />)
+  await within(await screen.findByRole('listbox', { name: 'Virtual machines' })).findByRole('option', { name: /Kali/ })
+  return { vmm, start, confirm, user }
+}
+
+// scoped to the library, the wizard has options of its own
+const library = () => within(screen.getByRole('listbox', { name: 'Virtual machines' }))
+const row = (name: string) => library().getByRole('option', { name: new RegExp(`^${name}`) })
+const selectedName = () => library().getByRole('option', { selected: true }).querySelector('.row-name')?.textContent
+
+describe('keyboard shortcuts', () => {
+  it('moves through the library with the arrows when focus is in it', async () => {
+    const { user } = await renderApp()
+    row('Kali').focus()
+    await user.keyboard('{ArrowDown}')
+    expect(selectedName()).toBe('Parrot Home')
+    // focus follows, so the next arrow goes on from there
+    expect(document.activeElement).toBe(row('Parrot Home'))
+    await user.keyboard('{ArrowDown}{ArrowDown}')
+    expect(selectedName()).toBe('Windows 11')
+    await user.keyboard('{ArrowUp}')
+    expect(selectedName()).toBe('Parrot Home')
+  })
+
+  it('leaves the arrows alone outside the library (#89)', async () => {
+    const { user } = await renderApp()
+    document.body.focus()
+    await user.keyboard('{ArrowDown}')
+    expect(selectedName()).toBe('Kali')
+  })
+
+  it('moves through the filtered list from the filter box', async () => {
+    const { user } = await renderApp()
+    await user.click(screen.getByRole('textbox', { name: 'Filter virtual machines' }))
+    await user.keyboard('in')
+    expect(library().getAllByRole('option').map((o) => o.querySelector('.row-name')?.textContent)).toEqual(['Windows 11'])
+    await user.keyboard('{ArrowDown}')
+    expect(selectedName()).toBe('Windows 11')
+  })
+
+  it('focuses the filter with Ctrl+F', async () => {
+    const { user } = await renderApp()
+    await user.keyboard('{Control>}f{/Control}')
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Filter virtual machines' }))
+  })
+})
