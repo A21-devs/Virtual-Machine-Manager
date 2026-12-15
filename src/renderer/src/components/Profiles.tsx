@@ -20,6 +20,8 @@ interface Props {
   onNeedsSetup: (reason: string) => void
   /** why the VM can't start because its disk isn't back in place, see diskHolds */
   diskHold: string | null
+  /** off with a hibernated session on its disk: a profile saved now keeps that session */
+  hibernated: boolean
 }
 
 const KIND: Record<Profile['kind'], string> = {
@@ -28,7 +30,7 @@ const KIND: Record<Profile['kind'], string> = {
   disk: 'disk only, boots fresh'
 }
 
-export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetup, diskHold }: Props) {
+export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetup, diskHold, hibernated }: Props) {
   const [list, setList] = useState<Profile[] | null>(null)
   const [label, setLabel] = useState('')
   const [note, setNote] = useState('')
@@ -124,7 +126,9 @@ export default function Profiles({ vm, status, work, workTag, toast, onNeedsSetu
           ? `${vm.name} is paused. Resume it to save a profile, a paused guest can't save itself.`
           : status === 'starting'
             ? `${vm.name} is starting. Wait until it's up to save a profile.`
-            : `${vm.name} is off, so this saves the disk only. Launching it later boots fresh from that point. Power it on first to save everything that's open.`
+            : hibernated
+              ? `${vm.name} is hibernated, so this saves its disk with the session on it. Launching it later resumes that session.`
+              : `${vm.name} is off, so this saves the disk only. Launching it later boots fresh from that point. Power it on first to save everything that's open.`
 
   return (
     <div className="profiles">

@@ -15,7 +15,7 @@ function Tab() {
   const { items, push, dismiss } = useToasts()
   return (
     <>
-      <Profiles vm={vm} status="running" work={null} workTag={null} toast={push} onNeedsSetup={() => undefined} diskHold={null} />
+      <Profiles vm={vm} status="running" work={null} workTag={null} toast={push} onNeedsSetup={() => undefined} diskHold={null} hibernated={false} />
       <Toasts items={items} dismiss={dismiss} />
     </>
   )
