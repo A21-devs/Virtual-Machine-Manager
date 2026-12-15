@@ -61,6 +61,37 @@ describe('profile folders', () => {
   })
 })
 
+describe('the hibernated marker', () => {
+  it('is set, read and cleared per VM', () => {
+    const { profiles } = setup()
+    expect(profiles.isHibernated('a')).toBe(false)
+    profiles.markHibernated('a')
+    expect(profiles.isHibernated('a')).toBe(true)
+    expect(profiles.isHibernated('b')).toBe(false)
+    profiles.clearHibernated('a')
+    expect(profiles.isHibernated('a')).toBe(false)
+    // clearing one that isn't there is fine
+    profiles.clearHibernated('a')
+  })
+
+  it('moves with a rename', () => {
+    const { profiles } = setup()
+    profiles.markHibernated('a')
+    profiles.rename('a', 'b')
+    expect(profiles.isHibernated('a')).toBe(false)
+    expect(profiles.isHibernated('b')).toBe(true)
+  })
+
+  it("moves with a rename onto a deleted VM's leftover folder", () => {
+    const { paths, profiles } = setup()
+    put(join(paths.profiles, 'b'), { p0: { label: 'old', note: '', created: 1 } }, [])
+    profiles.markHibernated('a')
+    profiles.rename('a', 'b')
+    expect(profiles.isHibernated('b')).toBe(true)
+    expect(existsSync(join(paths.profiles, 'a'))).toBe(false)
+  })
+})
+
 describe('profiles of a VM that is off', () => {
   // a runner that only knows the VM's status and records qemu-img snapshot calls
   const fake = (status: VmStatus, holds: Record<string, string> = {}) => {
@@ -86,6 +117,22 @@ describe('profiles of a VM that is off', () => {
     const meta = JSON.parse(readFileSync(join(paths.profiles, 'cold', 'profiles.json'), 'utf8'))
     expect(meta[p.tag]).toMatchObject({ label: 'clean install', note: 'fresh' })
     expect(meta[p.tag].session).toBeUndefined()
+  })
+
+  // #97: the guest hibernated with the toolbar Save state, so its disk holds the whole session
+  it('saves a session profile when the VM was put away hibernated', async () => {
+    const { paths, created, profiles } = fake('off')
+    const cfg = defaultConfig('sleepy', paths.disks)
+    mkdirSync(paths.disks, { recursive: true })
+    writeFileSync(cfg.diskPath, '')
+    profiles.markHibernated('sleepy')
+    const p = await profiles.take(cfg, 'where I was', '')
+    expect(p).toMatchObject({ kind: 'session', hasShot: false })
+    expect(created).toEqual([p.tag])
+    const meta = JSON.parse(readFileSync(join(paths.profiles, 'sleepy', 'profiles.json'), 'utf8'))
+    expect(meta[p.tag].session).toBe(true)
+    // taking a profile doesn't boot it, the live disk is still hibernated
+    expect(profiles.isHibernated('sleepy')).toBe(true)
   })
 
   it('needs a disk to snapshot', async () => {
