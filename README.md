@@ -125,7 +125,7 @@ npm run dev:web    # just the UI in a browser, with a fake backend (no QEMU need
 
 | script | what it does |
 | --- | --- |
-| `npm test` | unit tests (Vitest) |
+| `npm test` | unit tests (Vitest), plus renderer tests in a jsdom DOM |
 | `npm run test:qemu` | also runs integration tests against a real QEMU |
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | production build into `out/` |
@@ -141,7 +141,7 @@ src/
   preload/    the safe bridge between main and the UI
   renderer/   React UI
   shared/     plain TypeScript used by both sides (config model, QEMU args)
-tests/        Vitest unit tests, plus integration tests that boot QEMU
+tests/        Vitest unit tests, renderer tests (tests/renderer), integration tests that boot QEMU
 legacy/       the original PowerShell version
 ```
 
