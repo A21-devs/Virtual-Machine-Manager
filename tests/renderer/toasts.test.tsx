@@ -1,6 +1,7 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, render, renderHook, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { useToasts } from '@renderer/components/Toasts'
+import Toasts, { useToasts, type PushToast } from '@renderer/components/Toasts'
 
 describe('useToasts', () => {
   it('closes ok and info toasts after 3.5 s', () => {
@@ -48,5 +49,58 @@ describe('useToasts', () => {
     // First's timer runs out here, Second has 1 s left
     act(() => vi.advanceTimersByTime(2500))
     expect(result.current.items.map((t) => t.title)).toEqual(['Second'])
+  })
+})
+
+describe('Toasts for screen readers (#261)', () => {
+  let push: PushToast = () => undefined
+  function Stack() {
+    const t = useToasts()
+    push = t.push
+    return <Toasts items={t.items} dismiss={t.dismiss} />
+  }
+
+  it('has both live regions before any toast is up', () => {
+    render(<Stack />)
+    // a region that only mounts with its first toast in it is often not announced
+    expect(screen.getByRole('status', { name: 'Notifications' }).childElementCount).toBe(0)
+    expect(screen.getByRole('alert', { name: 'Errors' }).childElementCount).toBe(0)
+  })
+
+  it('puts errors in the alert region and the rest in the status region', () => {
+    render(<Stack />)
+    act(() => {
+      push('error', 'Could not start Kali', 'qemu exited with code 1')
+      push('ok', 'Saved Kali')
+      push('info', 'Copying kali.iso', undefined, { sticky: true })
+    })
+    const alert = screen.getByRole('alert', { name: 'Errors' })
+    const status = screen.getByRole('status', { name: 'Notifications' })
+    expect(within(alert).getByText('Could not start Kali')).toBeTruthy()
+    expect(within(alert).queryByText('Saved Kali')).toBeNull()
+    expect(within(status).getByText('Saved Kali')).toBeTruthy()
+    expect(within(status).getByText('Copying kali.iso')).toBeTruthy()
+    expect(alert.getAttribute('aria-atomic')).toBe('false')
+    expect(status.getAttribute('aria-atomic')).toBe('false')
+  })
+
+  it('can be closed from the keyboard', async () => {
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => push('error', 'Could not start Kali'))
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: Could not start Kali' }))
+    await user.keyboard('{Enter}')
+    expect(screen.queryByText('Could not start Kali')).toBeNull()
+  })
+
+  it("the close button doesn't run the toast's action", async () => {
+    const run = vi.fn()
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => push('error', 'Could not save Kali', 'No room', { action: { label: 'Save anyway', run, closes: true } }))
+    await user.click(screen.getByRole('button', { name: 'Close: Could not save Kali' }))
+    expect(run).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Save anyway' })).toBeNull()
   })
 })
