@@ -76,4 +76,17 @@ describe('Save anyway from the toolbar Save state (#253)', () => {
     // the refused save only
     expect(saveState).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps Save anyway when Kali is only reported running again', async () => {
+    const saveState = refusedOnce()
+    const { vmm, user } = await kaliRunning(saveState)
+    await user.click(saveButton())
+    await screen.findByRole('button', { name: 'Save anyway' })
+    // resume on a running VM: the mock sends the same running status again, like a status poll
+    await act(async () => {
+      await vmm.power('Kali', 'resume')
+    })
+    expect(screen.getByRole('button', { name: 'Save anyway' })).toBeTruthy()
+    expect(screen.queryByText(/paused or restarted since/)).toBeNull()
+  })
 })
