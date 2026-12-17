@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { X } from 'lucide-react'
 import { dropVmActions } from '../util'
 
 export type ToastKind = 'ok' | 'error' | 'info'
@@ -49,28 +50,78 @@ export function useToasts() {
   return { items, push, dismiss, dropActionsFor }
 }
 
+/**
+ * Closes a toast from one of its buttons. The focused button goes away with the toast, so focus
+ * moves to the next toast's Close button (the previous one for the last toast) instead of falling
+ * back to the top of the window. A mouse click on the card itself doesn't move focus.
+ */
+function closeFrom(button: HTMLElement, close: () => void): void {
+  const all = Array.from(button.closest('.toasts')?.querySelectorAll<HTMLElement>('.toast-close') ?? [])
+  const own = button.closest('.toast')?.querySelector<HTMLElement>('.toast-close')
+  const i = own ? all.indexOf(own) : -1
+  const next = i < 0 ? undefined : (all[i + 1] ?? all[i - 1])
+  close()
+  if (button === document.activeElement || own === document.activeElement) next?.focus()
+}
+
+function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) {
+  return (
+    <div className={`toast ${t.kind}`} onClick={() => dismiss(t.id)}>
+      <div className="toast-head">
+        <strong>{t.title}</strong>
+        {/* clicking the toast closes it too, this is the way to do it from the keyboard */}
+        <button
+          type="button"
+          className="icon-btn toast-close"
+          aria-label={`Close: ${t.title}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            closeFrom(e.currentTarget, () => dismiss(t.id))
+          }}
+        >
+          <X size={14} />
+        </button>
+      </div>
+      {t.body && <pre>{t.body}</pre>}
+      {t.action && (
+        <button
+          type="button"
+          className="btn small toast-action"
+          onClick={(e) => {
+            // a click anywhere else on the toast closes it
+            e.stopPropagation()
+            t.action?.run()
+            if (t.action?.closes) closeFrom(e.currentTarget, () => dismiss(t.id))
+          }}
+        >
+          {t.action.label}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Two live regions that stay mounted even when empty, so a screen reader announces a toast when
+ * it is added (a region that mounts already filled is often not read). Errors go in an alert
+ * region, which interrupts, the rest in a polite status region. aria-atomic is off on both so a
+ * new toast is read by itself, not together with the ones already up.
+ */
 export default function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (id: number) => void }) {
+  const errors = items.filter((t) => t.kind === 'error')
+  const others = items.filter((t) => t.kind !== 'error')
   return (
     <div className="toasts">
-      {items.map((t) => (
-        <div key={t.id} className={`toast ${t.kind}`} onClick={() => dismiss(t.id)}>
-          <strong>{t.title}</strong>
-          {t.body && <pre>{t.body}</pre>}
-          {t.action && (
-            <button
-              className="btn small toast-action"
-              onClick={(e) => {
-                // a click anywhere else on the toast closes it
-                e.stopPropagation()
-                t.action?.run()
-                if (t.action?.closes) dismiss(t.id)
-              }}
-            >
-              {t.action.label}
-            </button>
-          )}
-        </div>
-      ))}
+      <div className="toast-region" role="status" aria-live="polite" aria-atomic="false" aria-label="Notifications">
+        {others.map((t) => (
+          <ToastItem key={t.id} t={t} dismiss={dismiss} />
+        ))}
+      </div>
+      <div className="toast-region" role="alert" aria-live="assertive" aria-atomic="false" aria-label="Errors">
+        {errors.map((t) => (
+          <ToastItem key={t.id} t={t} dismiss={dismiss} />
+        ))}
+      </div>
     </div>
   )
 }
