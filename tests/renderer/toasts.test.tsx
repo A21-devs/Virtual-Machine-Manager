@@ -103,4 +103,36 @@ describe('Toasts for screen readers (#261)', () => {
     expect(run).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: 'Save anyway' })).toBeNull()
   })
+
+  it('moves focus to the next toast when one is closed from the keyboard', async () => {
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => {
+      push('error', 'First')
+      push('error', 'Second')
+    })
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: First' }))
+    await user.keyboard('{Enter}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: Second' }))
+    await user.keyboard('{Enter}')
+    // nothing left to go to
+    expect(screen.queryByText('Second')).toBeNull()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('moves focus on after Save anyway closes its toast', async () => {
+    const run = vi.fn()
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => {
+      push('info', 'Saved Kali', undefined, { sticky: true })
+      push('error', 'Could not save Kali', 'No room', { action: { label: 'Save anyway', run, closes: true } })
+    })
+    screen.getByRole('button', { name: 'Save anyway' }).focus()
+    await user.keyboard('{Enter}')
+    expect(run).toHaveBeenCalledTimes(1)
+    // the error was the last toast, so focus goes back to the one before it
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: Saved Kali' }))
+  })
 })

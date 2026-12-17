@@ -50,6 +50,20 @@ export function useToasts() {
   return { items, push, dismiss, dropActionsFor }
 }
 
+/**
+ * Closes a toast from one of its buttons. The focused button goes away with the toast, so focus
+ * moves to the next toast's Close button (the previous one for the last toast) instead of falling
+ * back to the top of the window. A mouse click on the card itself doesn't move focus.
+ */
+function closeFrom(button: HTMLElement, close: () => void): void {
+  const all = Array.from(button.closest('.toasts')?.querySelectorAll<HTMLElement>('.toast-close') ?? [])
+  const own = button.closest('.toast')?.querySelector<HTMLElement>('.toast-close')
+  const i = own ? all.indexOf(own) : -1
+  const next = i < 0 ? undefined : (all[i + 1] ?? all[i - 1])
+  close()
+  if (button === document.activeElement || own === document.activeElement) next?.focus()
+}
+
 function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) {
   return (
     <div className={`toast ${t.kind}`} onClick={() => dismiss(t.id)}>
@@ -62,7 +76,7 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
           aria-label={`Close: ${t.title}`}
           onClick={(e) => {
             e.stopPropagation()
-            dismiss(t.id)
+            closeFrom(e.currentTarget, () => dismiss(t.id))
           }}
         >
           <X size={14} />
@@ -77,7 +91,7 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
             // a click anywhere else on the toast closes it
             e.stopPropagation()
             t.action?.run()
-            if (t.action?.closes) dismiss(t.id)
+            if (t.action?.closes) closeFrom(e.currentTarget, () => dismiss(t.id))
           }}
         >
           {t.action.label}
