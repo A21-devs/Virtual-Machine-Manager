@@ -232,11 +232,12 @@ export function registerIpc(ctx: IpcContext): Backend {
       const cfg = byName(name)
       const copy = await cloneVm(runner, paths, cfg, newName, linked === true, listConfigs(paths), (c) => saveConfig(paths, c))
       // the copied disk holds the source's hibernated session, the clone's first boot resumes it.
-      // The clone is made by now, a marker that can't be written only costs the Summary row
+      // The clone is made by now, so a marker that can't be written doesn't fail it, but the clone
+      // then gets no Saved session row and no warning before hardware changes that break the resume
       try {
         profiles.copyHibernated(cfg.name, copy.name)
       } catch (e) {
-        console.warn(`could not mark ${copy.name} as hibernated: ${(e as Error).message}`)
+        console.warn(`${copy.name} has ${cfg.name}'s hibernated session on its disk, but it couldn't be marked as hibernated: ${(e as Error).message}`)
       }
       return copy
     })
