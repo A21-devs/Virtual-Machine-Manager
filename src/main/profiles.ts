@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { VmConfig } from '@shared/config'
 import type { Profile, ProfileWork } from '@shared/ipc'
@@ -121,6 +121,21 @@ export class Profiles {
   /** true while the VM is off with a hibernated session on its disk, see markHibernated */
   isHibernated(vm: string): boolean {
     return existsSync(this.hibernatedFile(vm))
+  }
+
+  /**
+   * A clone copies the disk as it is, so a hibernated source's session is on the new VM's disk
+   * too and its first boot resumes it. Gives the new VM the same marker, keeping the source's
+   * `at`: the session is from then, not from the clone. A source that isn't hibernated clears
+   * any marker a deleted VM of the same name left behind.
+   */
+  copyHibernated(from: string, to: string): void {
+    if (!this.isHibernated(from)) {
+      this.clearHibernated(to)
+      return
+    }
+    mkdirSync(this.dir(to), { recursive: true })
+    copyFileSync(this.hibernatedFile(from), this.hibernatedFile(to))
   }
 
   private readMeta(vm: string): MetaFile {

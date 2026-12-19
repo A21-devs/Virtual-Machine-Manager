@@ -92,6 +92,33 @@ describe('the hibernated marker', () => {
   })
 })
 
+describe('the hibernated marker on a clone', () => {
+  it('is copied with the time the source hibernated', () => {
+    const { paths, profiles } = setup()
+    profiles.markHibernated('a')
+    const before = readFileSync(join(paths.profiles, 'a', 'hibernated.json'), 'utf8')
+    profiles.copyHibernated('a', 'a copy')
+    expect(profiles.isHibernated('a copy')).toBe(true)
+    expect(readFileSync(join(paths.profiles, 'a copy', 'hibernated.json'), 'utf8')).toBe(before)
+    // the source keeps its own, both disks resume the same session
+    expect(profiles.isHibernated('a')).toBe(true)
+  })
+
+  it('is not made up for a source that is not hibernated', () => {
+    const { paths, profiles } = setup()
+    profiles.copyHibernated('a', 'a copy')
+    expect(profiles.isHibernated('a copy')).toBe(false)
+    expect(existsSync(join(paths.profiles, 'a copy'))).toBe(false)
+  })
+
+  it("clears one a deleted VM of the clone's name left behind", () => {
+    const { profiles } = setup()
+    profiles.markHibernated('b')
+    profiles.copyHibernated('a', 'b')
+    expect(profiles.isHibernated('b')).toBe(false)
+  })
+})
+
 describe('profiles of a VM that is off', () => {
   // a runner that only knows the VM's status and records qemu-img snapshot calls
   const fake = (status: VmStatus, holds: Record<string, string> = {}) => {
