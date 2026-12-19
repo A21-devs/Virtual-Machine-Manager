@@ -8,6 +8,8 @@ import { errText } from '../util'
 interface Props {
   source: string
   taken: string[]
+  /** the source is off with a hibernated session on its disk, which the clone gets too */
+  hibernated?: boolean
   /** resolves when the clone is done, throws when it failed (the error is shown in the dialog) */
   onClone: (name: string, linked: boolean) => Promise<void>
   onClose: () => void
@@ -21,7 +23,7 @@ export function suggestCloneName(source: string, taken: string[]): string {
   return n
 }
 
-export default function CloneDialog({ source, taken, onClone, onClose }: Props) {
+export default function CloneDialog({ source, taken, hibernated = false, onClone, onClose }: Props) {
   const [name, setName] = useState(() => suggestCloneName(source, taken))
   const [linked, setLinked] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -90,6 +92,11 @@ export default function CloneDialog({ source, taken, onClone, onClose }: Props) 
           </span>
         </label>
       </fieldset>
+      {hibernated && (
+        <p className="prop-hint">
+          {source} is hibernated. The clone gets the same saved session: its first power on resumes what was open in {source}.
+        </p>
+      )}
       {failed && (
         <p className="prop-error clone-error" role="alert">
           Clone failed: {failed}

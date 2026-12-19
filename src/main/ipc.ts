@@ -229,7 +229,17 @@ export function registerIpc(ctx: IpcContext): Backend {
   ipcMain.handle('clone', async (_e, name: string, newName: unknown, linked: unknown) => {
     if (typeof newName !== 'string') throw new Error('Name is required')
     return withDiskWork(name, 'cloning', async () => {
-      return cloneVm(runner, paths, byName(name), newName, linked === true, listConfigs(paths), (copy) => saveConfig(paths, copy))
+      const cfg = byName(name)
+      const copy = await cloneVm(runner, paths, cfg, newName, linked === true, listConfigs(paths), (c) => saveConfig(paths, c))
+      // the copied disk holds the source's hibernated session, the clone's first boot resumes it.
+      // The clone is made by now, so a marker that can't be written doesn't fail it, but the clone
+      // then gets no Saved session row and no warning before hardware changes that break the resume
+      try {
+        profiles.copyHibernated(cfg.name, copy.name)
+      } catch (e) {
+        console.warn(`${copy.name} has ${cfg.name}'s hibernated session on its disk, but it couldn't be marked as hibernated: ${(e as Error).message}`)
+      }
+      return copy
     })
   })
 
