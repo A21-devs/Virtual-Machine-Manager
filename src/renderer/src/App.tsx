@@ -223,17 +223,18 @@ export default function App() {
     }, 'Could not remove VM')
   }
 
-  const onClone = () => {
+  const onClone = async () => {
     if (!current) return
     if (unsaved) {
       toasts.push('info', 'Unsaved hardware changes', 'Save or revert them on the Hardware tab first. The clone is made from the saved settings.')
       return
     }
-    setCloneHibernated(null)
-    // only for the note in the dialog, a failed read just leaves it out. Kept with the VM's name,
-    // so an answer that comes late, after the dialog was reopened for another VM, is ignored
+    // read before the dialog opens, a note that pops in afterwards moves the Clone button.
+    // Only for that note, so a failed read just leaves it out. Kept with the VM's name in
+    // case the selection changes while it's read
     const source = current.name
-    window.vmm.hibernated(source).then((is) => is && setCloneHibernated(source), () => {})
+    const is = await window.vmm.hibernated(source).catch(() => false)
+    setCloneHibernated(is ? source : null)
     setCloning(true)
   }
 

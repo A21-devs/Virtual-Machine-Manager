@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from '@renderer/App'
 import { installVmm } from './vmm'
+import { renderApp } from './app'
 
 // in the mock, Windows 11 starts out put away hibernated and Kali doesn't
 
@@ -71,5 +72,38 @@ describe('a VM put away hibernated', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(confirm).not.toHaveBeenCalled()
     expect(save).toHaveBeenCalled()
+  })
+})
+
+describe('cloning a VM put away hibernated', () => {
+  it('has the note in the dialog as soon as it opens', async () => {
+    const { user } = await openVm('Windows 11', true)
+    await screen.findByText('The guest hibernated. Power on resumes what was open')
+    await user.click(screen.getByRole('button', { name: /^Clone/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Windows 11' })
+    // read before the dialog opens, so it doesn't pop in under the pointer
+    expect(within(dialog).getByText(/Windows 11 is hibernated\. The clone gets the same saved session/)).toBeTruthy()
+  })
+
+  it('gives the clone the saved session too', async () => {
+    // the mock's own hibernated(), which marks a clone like the backend does
+    const { user } = await renderApp()
+    const library = within(screen.getByRole('listbox', { name: 'Virtual machines' }))
+    await user.click(library.getByRole('option', { name: /^Windows 11/ }))
+    await screen.findByText('The guest hibernated. Power on resumes what was open')
+    await user.click(screen.getByRole('button', { name: /^Clone/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Windows 11' })
+    await user.click(within(dialog).getByRole('button', { name: 'Clone' }))
+    await screen.findByText('Cloned to Windows 11 copy', undefined, { timeout: 3000 })
+    expect(await library.findByRole('option', { name: /^Windows 11 copy/ })).toBeTruthy()
+    expect(await screen.findByText('The guest hibernated. Power on resumes what was open')).toBeTruthy()
+  })
+
+  it('has no note for a VM that is just off', async () => {
+    const { user } = await openVm('Kali', false)
+    await screen.findByText('Guest OS')
+    await user.click(screen.getByRole('button', { name: /^Clone/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Clone Kali' })
+    expect(within(dialog).queryByText(/hibernated/)).toBeNull()
   })
 })
