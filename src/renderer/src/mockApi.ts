@@ -236,6 +236,8 @@ export function installMockApi(): void {
         }
         const copy = { ...src, name: n, diskPath: `${disks}\\${n}.qcow2`, autostart: false, resumeLast: false }
         vms = [...vms, copy]
+        // the copied disk holds the same hibernated session, like the real backend's marker
+        if (hibernated.has(name)) hibernated.add(n)
         return copy
       }),
     diskInfo: async (name) => {

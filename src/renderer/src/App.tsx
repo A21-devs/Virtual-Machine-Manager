@@ -39,6 +39,7 @@ export default function App() {
   const dragDepth = useRef(0) // dragenter/dragleave fire for every child, count them
   const [droppedIso, setDroppedIso] = useState<string | null>(null)
   const [cloning, setCloning] = useState(false) // the clone dialog is open
+  const [cloneHibernated, setCloneHibernated] = useState<string | null>(null) // the clone dialog's source, if it's hibernated
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [query, setQuery] = useState('') // the library filter
   const filterRef = useRef<HTMLInputElement>(null)
@@ -228,6 +229,11 @@ export default function App() {
       toasts.push('info', 'Unsaved hardware changes', 'Save or revert them on the Hardware tab first. The clone is made from the saved settings.')
       return
     }
+    setCloneHibernated(null)
+    // only for the note in the dialog, a failed read just leaves it out. Kept with the VM's name,
+    // so an answer that comes late, after the dialog was reopened for another VM, is ignored
+    const source = current.name
+    window.vmm.hibernated(source).then((is) => is && setCloneHibernated(source), () => {})
     setCloning(true)
   }
 
@@ -426,7 +432,7 @@ export default function App() {
       <StatusBar host={host} running={Object.values(states).filter((s) => s !== 'off').length} />
       <Toasts items={toasts.items} dismiss={toasts.dismiss} />
       {wizard && <Wizard key={wizard.key} host={host} taken={vms.map((v) => v.name)} initialIso={wizard.iso} onCreate={onCreate} onClose={() => setWizard(null)} />}
-      {cloning && current && <CloneDialog source={current.name} taken={vms.map((v) => v.name)} onClone={cloneTo} onClose={() => setCloning(false)} />}
+      {cloning && current && <CloneDialog source={current.name} taken={vms.map((v) => v.name)} hibernated={cloneHibernated === current.name} onClone={cloneTo} onClose={() => setCloning(false)} />}
       {settingsOpen && <Settings inUse={host?.dataRoot} onClose={() => setSettingsOpen(false)} onSaved={() => window.vmm.host().then(setHost)} />}
       {setupFor && <GuestSetup vm={setupFor.vm} reason={setupFor.reason} onClose={() => setSetupFor(null)} />}
       {dragging && (
