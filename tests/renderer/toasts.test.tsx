@@ -139,8 +139,7 @@ describe('Toasts for screen readers (#261)', () => {
     expect(screen.queryByText('Could not start Kali')).toBeNull()
   })
 
-  it('still closes on a click when the selection is somewhere else', async () => {
-    const user = userEvent.setup()
+  it('still closes on a click when the selection is somewhere else', () => {
     render(
       <>
         <p>Kali is running</p>
