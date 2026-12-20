@@ -121,6 +121,43 @@ describe('Toasts for screen readers (#261)', () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it('stays up when text in its body is selected with the mouse (#266)', async () => {
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => push('error', 'Could not start Kali', 'qemu-system-x86_64: -accel whpx: No accelerator found'))
+    const pre = screen.getByText(/No accelerator found/)
+    // press in the body, drag a few characters, let go on the same element: the browser clicks
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: pre, offset: 0 },
+      { target: pre, offset: 18 },
+      { keys: '[/MouseLeft]', target: pre }
+    ])
+    expect(window.getSelection()?.toString()).toBe('qemu-system-x86_64')
+    expect(screen.getByText('Could not start Kali')).toBeTruthy()
+    // a plain click afterwards clears the selection and closes it as before
+    await user.click(pre)
+    expect(screen.queryByText('Could not start Kali')).toBeNull()
+  })
+
+  it('still closes on a click when the selection is somewhere else', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <p>Kali is running</p>
+        <Stack />
+      </>
+    )
+    act(() => push('error', 'Could not save Kali', 'No room'))
+    const outside = screen.getByText('Kali is running')
+    const range = document.createRange()
+    range.selectNodeContents(outside)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    // fire the click without a mousedown, so the outside selection is still there when it runs
+    act(() => screen.getByText('Could not save Kali').click())
+    expect(screen.queryByText('Could not save Kali')).toBeNull()
+  })
+
   it('moves focus on after Save anyway closes its toast', async () => {
     const run = vi.fn()
     const user = userEvent.setup()
