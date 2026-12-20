@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { dropVmActions } from '../util'
 
@@ -65,23 +65,35 @@ function closeFrom(button: HTMLElement, close: () => void): void {
 }
 
 /**
- * True when the user has text selected inside this toast. Dragging to select text in the body
- * starts and ends on the same element, so the browser fires a click when the mouse comes up;
- * that click must not close the toast and lose the selection before it can be copied (#266).
- * The next plain click collapses the selection on mousedown, so it still closes the toast.
+ * The text selection inside this toast as a comparable key, or null when nothing in it is
+ * selected. Dragging to select text in the body starts and ends on the same element, so the
+ * browser fires a click when the mouse comes up; that click must not close the toast and lose
+ * the selection before it can be copied (#266).
+ *
+ * Only the body allows selecting text, and a mousedown on the rest of the card (user-select:
+ * none) leaves an existing selection alone. So "is something selected" can't decide it: the card
+ * compares the selection at mousedown with the one at click, and stays open only when the press
+ * itself changed it.
  */
-export function hasSelectionIn(el: HTMLElement): boolean {
+export function selectionIn(el: HTMLElement): string | null {
   const sel = window.getSelection()
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false
-  return (sel.anchorNode !== null && el.contains(sel.anchorNode)) || (sel.focusNode !== null && el.contains(sel.focusNode))
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null
+  const inside = (sel.anchorNode !== null && el.contains(sel.anchorNode)) || (sel.focusNode !== null && el.contains(sel.focusNode))
+  return inside ? `${sel.anchorOffset}:${sel.focusOffset}:${sel.toString()}` : null
 }
 
 function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) {
+  // the selection when the mouse went down on the card, see selectionIn
+  const atPress = useRef<string | null>(null)
   return (
     <div
       className={`toast ${t.kind}`}
+      onMouseDown={(e) => {
+        atPress.current = selectionIn(e.currentTarget)
+      }}
       onClick={(e) => {
-        if (hasSelectionIn(e.currentTarget)) return
+        const now = selectionIn(e.currentTarget)
+        if (now !== null && now !== atPress.current) return
         dismiss(t.id)
       }}
     >
