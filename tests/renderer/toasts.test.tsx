@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import Toasts, { useToasts, type PushToast } from '@renderer/components/Toasts'
@@ -136,6 +136,26 @@ describe('Toasts for screen readers (#261)', () => {
     expect(screen.getByText('Could not start Kali')).toBeTruthy()
     // a plain click afterwards clears the selection and closes it as before
     await user.click(pre)
+    expect(screen.queryByText('Could not start Kali')).toBeNull()
+  })
+
+  it('closes on a click on the title while its text is still selected', async () => {
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => push('error', 'Could not start Kali', 'qemu-system-x86_64: -accel whpx: No accelerator found'))
+    const pre = screen.getByText(/No accelerator found/)
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: pre, offset: 0 },
+      { target: pre, offset: 18 },
+      { keys: '[/MouseLeft]', target: pre }
+    ])
+    expect(screen.getByText('Could not start Kali')).toBeTruthy()
+    // the title is user-select: none, and in Chromium pressing on it leaves the selection in
+    // place (jsdom and user-event would clear it, so fire the events by hand)
+    const title = screen.getByText('Could not start Kali')
+    fireEvent.mouseDown(title)
+    fireEvent.click(title)
+    expect(window.getSelection()?.toString()).toBe('')
     expect(screen.queryByText('Could not start Kali')).toBeNull()
   })
 
