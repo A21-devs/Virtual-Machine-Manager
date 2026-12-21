@@ -134,9 +134,37 @@ describe('Toasts for screen readers (#261)', () => {
     ])
     expect(window.getSelection()?.toString()).toBe('qemu-system-x86_64')
     expect(screen.getByText('Could not start Kali')).toBeTruthy()
-    // a plain click afterwards clears the selection and closes it as before
+    // a plain click on the body doesn't close it either (#275), one on the title does
     await user.click(pre)
+    expect(screen.getByText('Could not start Kali')).toBeTruthy()
+    await user.click(screen.getByText('Could not start Kali'))
     expect(screen.queryByText('Could not start Kali')).toBeNull()
+  })
+
+  it('stays up when a word in its body is double-clicked (#275)', async () => {
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => push('error', 'Could not start Kali', 'Could not open C:\\VMs\\Kali\\disk.qcow2'))
+    const pre = screen.getByText(/disk\.qcow2/)
+    await user.dblClick(pre)
+    expect(screen.getByText('Could not start Kali')).toBeTruthy()
+    await user.tripleClick(pre)
+    expect(screen.getByText('Could not start Kali')).toBeTruthy()
+  })
+
+  it('stays up after a drag from the body that lets go on the title (#266)', async () => {
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => push('error', 'Could not start Kali', 'qemu-system-x86_64: -accel whpx: No accelerator found'))
+    const pre = screen.getByText(/No accelerator found/)
+    const title = screen.getByText('Could not start Kali')
+    // the click lands on the card, the common parent; the press changed the selection, so it stays
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: pre, offset: 0 },
+      { target: pre, offset: 18 },
+      { keys: '[/MouseLeft]', target: title }
+    ])
+    expect(screen.getByText('Could not start Kali')).toBeTruthy()
   })
 
   it('closes on a click on the title while its text is still selected', async () => {

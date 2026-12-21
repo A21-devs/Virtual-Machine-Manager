@@ -66,9 +66,9 @@ function closeFrom(button: HTMLElement, close: () => void): void {
 
 /**
  * The text selection inside this toast as a comparable key, or null when nothing in it is
- * selected. Dragging to select text in the body starts and ends on the same element, so the
- * browser fires a click when the mouse comes up; that click must not close the toast and lose
- * the selection before it can be copied (#266).
+ * selected. A click inside the body never closes the toast (#275), but a drag that starts in the
+ * body and lets go on the title or the padding still ends in a click on the card; that click
+ * must not close the toast and lose the selection before it can be copied (#266).
  *
  * Only the body allows selecting text, and a mousedown on the rest of the card (user-select:
  * none) leaves an existing selection alone. So "is something selected" can't decide it: the card
@@ -92,6 +92,9 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
         atPress.current = selectionIn(e.currentTarget)
       }}
       onClick={(e) => {
+        // the body is the part meant for selecting text. A double or triple click there starts
+        // with a plain click while nothing is selected yet, so it can't close the toast (#275)
+        if (e.target instanceof Element && e.target.closest('.toast-body')) return
         const now = selectionIn(e.currentTarget)
         if (now !== null && now !== atPress.current) return
         dismiss(t.id)
@@ -99,7 +102,7 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
     >
       <div className="toast-head">
         <strong>{t.title}</strong>
-        {/* clicking the toast closes it too, this is the way to do it from the keyboard */}
+        {/* clicking the toast outside its body closes it too, this is the way to do it from the keyboard */}
         <button
           type="button"
           className="icon-btn toast-close"
@@ -112,7 +115,7 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
           <X size={14} />
         </button>
       </div>
-      {t.body && <pre>{t.body}</pre>}
+      {t.body && <pre className="toast-body">{t.body}</pre>}
       {t.action && (
         <button
           type="button"
