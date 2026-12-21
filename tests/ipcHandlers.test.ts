@@ -36,6 +36,8 @@ vi.mock('../src/main/agent', () => ({ agentHibernate: async () => undefined }))
 vi.mock('../src/main/saveWatch', () => ({
   watchHibernate: (_runner: unknown, _name: string, report: (end: HibernateEnd) => void) => {
     hibernate.reports.push(report)
+    // never settles: the handler's own .finally(release) doesn't run here, the report callback
+    // releases the save's space reservation, which is the path these tests are about
     return new Promise<void>(() => undefined)
   }
 }))
@@ -229,7 +231,15 @@ describe('saveState handler, hibernate end (#287)', () => {
     expect(expected).toHaveBeenCalledWith('Kali')
     expect(hibernate.reports).toHaveLength(1)
     expect(markers().hibernatedInfo('Kali')).toBeNull()
+    // the renderer asks `hibernated` as soon as it hears the end, so the marker has to be there first
+    let markedWhenSent: boolean | null = null
+    const record = sent.push.bind(sent)
+    sent.push = (...items) => {
+      if (items[0][0] === 'vm:hibernate-end' && markedWhenSent === null) markedWhenSent = markers().hibernatedInfo('Kali') !== null
+      return record(...items)
+    }
     hibernate.reports[0]({ name: 'Kali', how: 'guest' })
+    expect(markedWhenSent).toBe(true)
     const info = markers().hibernatedInfo('Kali')
     expect(info).not.toBeNull()
     expect(info?.hardware).toEqual(resumeHardware(cfg))
