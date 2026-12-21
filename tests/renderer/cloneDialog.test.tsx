@@ -159,4 +159,23 @@ describe('CloneDialog refreshes the full clone numbers (#289)', () => {
     expect(info).toHaveBeenCalledTimes(2)
     await act(async () => finish())
   })
+
+  it('keeps Clone disabled until the newest answer is in, not a dropped first one', async () => {
+    const answers: ((v: CloneInfo) => void)[] = []
+    installVmm({ cloneInfo: () => new Promise((r) => answers.push(r)) })
+    const onClone = vi.fn(async () => undefined)
+    render(<CloneDialog source="Kali" taken={['Kali']} onClone={onClone} onClose={vi.fn()} />)
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    const clone = screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement
+    await act(async () => answers[0](tight))
+    // the first answer was dropped, so whether Linked is allowed is still unknown
+    expect(clone.disabled).toBe(true)
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    expect(onClone).not.toHaveBeenCalled()
+    await act(async () => answers[1](tight))
+    expect(clone.disabled).toBe(false)
+    expect(radio(/^Full clone/).checked).toBe(true)
+  })
 })
