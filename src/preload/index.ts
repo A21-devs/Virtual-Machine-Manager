@@ -48,6 +48,7 @@ const api: VmmApi = {
   pathForFile: (file) => webUtils.getPathForFile(file),
   importIso: (path, mode) => ipcRenderer.invoke('importIso', path, mode),
   clone: (name, newName, linked) => ipcRenderer.invoke('clone', name, newName, linked),
+  cloneInfo: (name) => ipcRenderer.invoke('cloneInfo', name),
   openDataFolder: () => ipcRenderer.invoke('openDataFolder'),
   showInFolder: (path) => ipcRenderer.invoke('showInFolder', path),
   openLog: (name) => ipcRenderer.invoke('openLog', name),

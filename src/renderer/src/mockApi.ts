@@ -73,6 +73,8 @@ export function installMockApi(): void {
   const holdListeners = new Set<(h: Record<string, string>) => void>()
   // ?clonefail makes every linked clone fail the way one does when the source's disk can't be moved back
   const cloneFails = new URLSearchParams(location.search).has('clonefail')
+  // the backend's text (linkedCloneRefusal) for a VM with profiles
+  const mockLinkedRefusal = "A linked clone freezes the current disk as a shared base, and this VM's profiles would be stuck inside it. Delete them first, or make a full clone."
   // ?full makes the free space check refuse every save of a running VM, until Save anyway
   const driveFull = new URLSearchParams(location.search).has('full')
   const noRoom = (name: string) => {
@@ -224,6 +226,7 @@ export function installMockApi(): void {
         if (running(name)) throw new Error(`Power off ${name} before you clone it.`)
         const n = newName.trim()
         if (vms.some((v) => v.name.toLowerCase() === n.toLowerCase())) throw new Error(`A VM called "${n}" already exists`)
+        if (linked && profiles[name]?.length) throw new Error(mockLinkedRefusal)
         if (linked && cloneFails) {
           // like cloneVm when qemu-img fails and the source's disk can't be renamed back
           const base = `${disks}\\${name}.base-mock.qcow2`
@@ -240,6 +243,7 @@ export function installMockApi(): void {
         if (hibernated.has(name)) hibernated.add(n)
         return copy
       }),
+    cloneInfo: async (name) => ({ linkedRefusal: profiles[name]?.length ? mockLinkedRefusal : null }),
     diskInfo: async (name) => {
       const v = vms.find((x) => x.name === name)
       const size = (v?.diskSizeGB ?? 64) * 1024 ** 3

@@ -199,6 +199,15 @@ function tryRemove(path: string): void {
 /** "save state" when the only snapshot is the quick save, "profiles" otherwise */
 const snapshotWord = (snaps: ImgSnapshot[]) => (snaps.every((s) => s.name === QUICKSAVE) ? 'save state' : 'profiles')
 
+/**
+ * Why a linked clone of a disk with these snapshots is refused, or null when it can be made. The
+ * clone dialog shows the same text before Clone is clicked (#272).
+ */
+export function linkedCloneRefusal(snaps: ImgSnapshot[]): string | null {
+  if (snaps.length === 0) return null
+  return `A linked clone freezes the current disk as a shared base, and this VM's ${snapshotWord(snaps)} would be stuck inside it. Delete them first, or make a full clone.`
+}
+
 /** Only growing is allowed. Shrinking a disk under the guest's partitions destroys data. */
 export async function resizeDisk(runner: VmRunner, cfg: VmConfig, sizeGB: number): Promise<void> {
   needOff(runner, cfg, 'resize its disk')
@@ -333,10 +342,8 @@ export async function cloneVm(
     }
   } else {
     const info = await img.info(cfg.diskPath)
-    if (info.snapshots.length > 0) {
-      const what = snapshotWord(info.snapshots)
-      throw new Error(`A linked clone freezes the current disk as a shared base, and this VM's ${what} would be stuck inside it. Delete them first, or make a full clone.`)
-    }
+    const refused = linkedCloneRefusal(info.snapshots)
+    if (refused) throw new Error(refused)
     const base = cfg.diskPath.replace(/\.qcow2$/i, '') + `.base-${Date.now().toString(36)}.qcow2`
     // written first, so a clone the app is stopped in the middle of can be put right at the next start
     marker = join(paths.disks, `${basename(base)}${LINK_SUFFIX}`)

@@ -3,9 +3,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { dirname, isAbsolute } from 'node:path'
 import { defaultConfig, validPort, type VmConfig } from '@shared/config'
-import { workText, type AppSettings, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type PortState, type SaveStateResult, type StartResult, type StartupNote, type VmWork, type VmWorkState } from '@shared/ipc'
+import { workText, type AppSettings, type CloneInfo, type DiskInfo, type DiskWork, type HostInfo, type PowerAction, type Profile, type PortState, type SaveStateResult, type StartResult, type StartupNote, type VmWork, type VmWorkState } from '@shared/ipc'
 import { agentHibernate } from './agent'
-import { cloneVm, compactDisk, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk, samePath } from './disks'
+import { cloneVm, compactDisk, linkedCloneRefusal, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, resizeDisk, samePath } from './disks'
 import { runAutostart } from './autostart'
 import { watchHibernate } from './saveWatch'
 import { GuestSetupServer } from './guestSetup'
@@ -225,6 +225,15 @@ export function registerIpc(ctx: IpcContext): Backend {
     if (work) throw new Error(`${name} is ${workText[work]}. Wait for it to finish.`)
     if (profiles.isBusy(name)) throw new Error(`${name} is busy with a profile. Wait for it to finish.`)
   }
+
+  ipcMain.handle('cloneInfo', async (_e, name: string): Promise<CloneInfo> => {
+    const cfg = byName(name)
+    // no disk yet: the clone itself says there's nothing to clone
+    if (!existsSync(cfg.diskPath)) return { linkedRefusal: null }
+    // -U reads it even while another clone or a profile save has it open
+    const info = await runner.img().info(cfg.diskPath)
+    return { linkedRefusal: linkedCloneRefusal(info.snapshots) }
+  })
 
   ipcMain.handle('clone', async (_e, name: string, newName: unknown, linked: unknown) => {
     if (typeof newName !== 'string') throw new Error('Name is required')
