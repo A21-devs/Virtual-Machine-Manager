@@ -199,10 +199,22 @@ export interface DiskInfo {
   snapshotCount: number
 }
 
+/**
+ * The hardware a hibernated guest is likely to notice at resume (#30, #260): what resumeRisks
+ * compares. Stored with the marker, so an edit is compared with what the guest hibernated with.
+ */
+export type ResumeHardware = Pick<VmConfig, 'cpus' | 'ramMB' | 'diskBus' | 'firmware' | 'network' | 'nic' | 'video'>
+
+export function resumeHardware(cfg: ResumeHardware): ResumeHardware {
+  return { cpus: cfg.cpus, ramMB: cfg.ramMB, diskBus: cfg.diskBus, firmware: cfg.firmware, network: cfg.network, nic: cfg.nic, video: cfg.video }
+}
+
 /** A VM put away with its guest hibernated, see VmmApi.hibernated */
 export interface HibernatedInfo {
   /** when the guest hibernated (ms). A clone keeps its source's time. null if the marker can't be read */
   at: number | null
+  /** the hardware it hibernated with. null for a marker written before this was kept, or unreadable */
+  hardware: ResumeHardware | null
 }
 
 /** What the clone dialog needs to know before Clone is clicked. The clone itself checks again. */

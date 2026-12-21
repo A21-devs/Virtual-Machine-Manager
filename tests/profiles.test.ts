@@ -65,7 +65,7 @@ describe('the hibernated marker', () => {
   it('is set, read and cleared per VM', () => {
     const { profiles } = setup()
     expect(profiles.isHibernated('a')).toBe(false)
-    profiles.markHibernated('a')
+    profiles.markHibernated(defaultConfig('a', 'C:\\VMs\\disks'))
     expect(profiles.isHibernated('a')).toBe(true)
     expect(profiles.isHibernated('b')).toBe(false)
     profiles.clearHibernated('a')
@@ -76,7 +76,7 @@ describe('the hibernated marker', () => {
 
   it('moves with a rename', () => {
     const { profiles } = setup()
-    profiles.markHibernated('a')
+    profiles.markHibernated(defaultConfig('a', 'C:\\VMs\\disks'))
     profiles.rename('a', 'b')
     expect(profiles.isHibernated('a')).toBe(false)
     expect(profiles.isHibernated('b')).toBe(true)
@@ -85,7 +85,7 @@ describe('the hibernated marker', () => {
   it("moves with a rename onto a deleted VM's leftover folder", () => {
     const { paths, profiles } = setup()
     put(join(paths.profiles, 'b'), { p0: { label: 'old', note: '', created: 1 } }, [])
-    profiles.markHibernated('a')
+    profiles.markHibernated(defaultConfig('a', 'C:\\VMs\\disks'))
     profiles.rename('a', 'b')
     expect(profiles.isHibernated('b')).toBe(true)
     expect(existsSync(join(paths.profiles, 'a'))).toBe(false)
@@ -97,7 +97,7 @@ describe('hibernatedInfo (#271)', () => {
     const { profiles } = setup()
     expect(profiles.hibernatedInfo('a')).toBeNull()
     const before = Date.now()
-    profiles.markHibernated('a')
+    profiles.markHibernated(defaultConfig('a', 'C:\\VMs\\disks'))
     const at = profiles.hibernatedInfo('a')?.at
     expect(at).toBeGreaterThanOrEqual(before)
     expect(at).toBeLessThanOrEqual(Date.now())
@@ -109,9 +109,9 @@ describe('hibernatedInfo (#271)', () => {
     const { paths, profiles } = setup()
     mkdirSync(join(paths.profiles, 'a'), { recursive: true })
     writeFileSync(join(paths.profiles, 'a', 'hibernated.json'), '{"at":')
-    expect(profiles.hibernatedInfo('a')).toEqual({ at: null })
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: null, hardware: null })
     writeFileSync(join(paths.profiles, 'a', 'hibernated.json'), '{"at":"yesterday"}')
-    expect(profiles.hibernatedInfo('a')).toEqual({ at: null })
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: null, hardware: null })
   })
 
   it("doesn't drop the marker when reading it fails for another reason than a missing file", () => {
@@ -119,12 +119,12 @@ describe('hibernatedInfo (#271)', () => {
     // a folder where the file should be: it exists, but reading it fails with EISDIR
     mkdirSync(join(paths.profiles, 'a', 'hibernated.json'), { recursive: true })
     expect(profiles.isHibernated('a')).toBe(true)
-    expect(profiles.hibernatedInfo('a')).toEqual({ at: null })
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: null, hardware: null })
   })
 
   it("gives a clone its source's time", () => {
     const { profiles } = setup()
-    profiles.markHibernated('a')
+    profiles.markHibernated(defaultConfig('a', 'C:\\VMs\\disks'))
     profiles.copyHibernated('a', 'a copy')
     expect(profiles.hibernatedInfo('a copy')).toEqual(profiles.hibernatedInfo('a'))
   })
@@ -133,7 +133,7 @@ describe('hibernatedInfo (#271)', () => {
 describe('the hibernated marker on a clone', () => {
   it('is copied with the time the source hibernated', () => {
     const { paths, profiles } = setup()
-    profiles.markHibernated('a')
+    profiles.markHibernated(defaultConfig('a', 'C:\\VMs\\disks'))
     const before = readFileSync(join(paths.profiles, 'a', 'hibernated.json'), 'utf8')
     profiles.copyHibernated('a', 'a copy')
     expect(profiles.isHibernated('a copy')).toBe(true)
@@ -151,7 +151,7 @@ describe('the hibernated marker on a clone', () => {
 
   it("clears one a deleted VM of the clone's name left behind", () => {
     const { profiles } = setup()
-    profiles.markHibernated('b')
+    profiles.markHibernated(defaultConfig('b', 'C:\\VMs\\disks'))
     profiles.copyHibernated('a', 'b')
     expect(profiles.isHibernated('b')).toBe(false)
   })
@@ -190,7 +190,7 @@ describe('profiles of a VM that is off', () => {
     const cfg = defaultConfig('sleepy', paths.disks)
     mkdirSync(paths.disks, { recursive: true })
     writeFileSync(cfg.diskPath, '')
-    profiles.markHibernated('sleepy')
+    profiles.markHibernated(defaultConfig('sleepy', 'C:\\VMs\\disks'))
     const p = await profiles.take(cfg, 'where I was', '')
     expect(p).toMatchObject({ kind: 'session', hasShot: false })
     expect(created).toEqual([p.tag])

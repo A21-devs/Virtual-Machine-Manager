@@ -362,7 +362,7 @@ export function registerIpc(ctx: IpcContext): Backend {
         release()
         // before the renderer hears of it, so it reads the new state when it asks.
         // 'host' (turned off from outside first) leaves an image the guest throws away
-        if (end.how === 'guest' || end.how === 'late') profiles.markHibernated(name)
+        if (end.how === 'guest' || end.how === 'late') profiles.markHibernated(byName(name))
         // still running: a crash from here on is news again, like after a profile save's timeout
         if (end.how === 'timeout') runner.markExpectedExit(name, false)
         send('vm:hibernate-end', end)
