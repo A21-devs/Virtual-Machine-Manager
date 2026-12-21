@@ -1,10 +1,8 @@
 import { statSync, statfsSync } from 'node:fs'
 import { dirname, parse, resolve } from 'node:path'
-import { noRoomError } from '@shared/ipc'
+import { gbText, noRoomError } from '@shared/ipc'
 
 /** Free space checks for anything that writes a big file: compact, full clone, ISO copy, saves. */
-
-const GB = 1024 ** 3
 
 /** "D:" for a path on a drive, the \\server\share root for a network path */
 export function driveOf(path: string): string {
@@ -12,10 +10,6 @@ export function driveOf(path: string): string {
   return root || resolve(path)
 }
 
-function gbText(n: number): string {
-  const tenths = Math.round((n / GB) * 10) / 10
-  return `${tenths < 10 ? tenths.toFixed(1) : Math.round(tenths)} GB`
-}
 
 /** Left free on top of a copy, so a compact, clone or ISO copy never runs the drive (maybe C:) down to nothing. */
 export const COPY_HEADROOM = 512 * 1024 ** 2

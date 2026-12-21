@@ -109,12 +109,6 @@ export function hardDiskText(vm: VmConfig, disk: DiskRead, held: boolean): strin
   return `${vm.diskSizeGB} GB, made at the first Power on · ${bus}`
 }
 
-/** bytes in GB the way the backend's free space messages put them: 4.5 GB, 18 GB */
-export const gbOf = (n: number) => {
-  const tenths = Math.round((n / 1024 ** 3) * 10) / 10
-  return `${tenths < 10 ? tenths.toFixed(1) : Math.round(tenths)} GB`
-}
-
 /** a file size for people: 512 KB, 340 MB, 12.4 GB */
 export const bytes = (n: number) => {
   if (n < 1024 ** 2) return `${Math.round(n / 1024)} KB`

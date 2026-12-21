@@ -1,7 +1,7 @@
 ﻿// Fake backend so the UI can run in a normal browser (npm run dev:web).
 // Handy for working on layout without booting real VMs.
 import { defaultConfig, type VmConfig } from '@shared/config'
-import { errorWithFile, noRoomError, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
+import { errorWithFile, gbText, noRoomError, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
 
 // a gray "desktop" so the preview and profile thumbnails have something to show
 function fakeScreen(label: string): string {
@@ -83,9 +83,8 @@ export function installMockApi(): void {
   const mockFullRefusal = (name: string, free: number) => {
     const need = mockFullCloneBytes(name) + 512 * 1024 ** 2
     if (free >= need) return null
-    const g = (n: number) => `${n / 1024 ** 3 < 10 ? (n / 1024 ** 3).toFixed(1) : Math.round(n / 1024 ** 3)} GB`
     const tip = profiles[name]?.length ? 'Free up some space and try again.' : 'Free up some space, or make a linked clone, which takes almost none.'
-    return `A full clone needs about ${g(need)} free on C:, there's ${g(free)}. ${tip}`
+    return `A full clone needs about ${gbText(need)} free on C:, there's ${gbText(free)}. ${tip}`
   }
   const noRoom = (name: string) => {
     const ram = (vms.find((v) => v.name === name)?.ramMB ?? 4096) / 1024

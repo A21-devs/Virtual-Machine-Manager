@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import { validateVmName } from '@shared/config'
-import { splitFileError, type CloneInfo } from '@shared/ipc'
+import { gbText, splitFileError, type CloneInfo } from '@shared/ipc'
 import Modal from './Modal'
-import { errText, gbOf } from '../util'
+import { errText } from '../util'
 
 interface Props {
   source: string
@@ -135,7 +135,7 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
             {/* the clone checks again when it runs, this is only so the choice can be made up front (#273) */}
             {space && space.fullBytes > 0 && (
               <span id="clone-full-space" className={`clone-space ${space.fullRefusal ? 'prop-error' : 'prop-hint'}`}>
-                {space.fullRefusal ?? `About ${gbOf(space.fullBytes)}${space.free !== null ? `, ${gbOf(space.free)} free on ${space.drive}` : ''}.`}
+                {space.fullRefusal ?? `About ${gbText(space.fullBytes)}${space.free !== null ? `, ${gbText(space.free)} free on ${space.drive}` : ''}.`}
               </span>
             )}
           </span>

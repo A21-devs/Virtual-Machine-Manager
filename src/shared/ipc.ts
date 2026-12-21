@@ -127,6 +127,12 @@ export function splitFileError(text: string): { file: string | null; message: st
 
 const NO_ROOM_PREFIX = 'no-room-to-save:'
 
+/** bytes in GB the way the free space messages put them: 4.5 GB, 18 GB. The clone dialog uses it too */
+export function gbText(n: number): string {
+  const tenths = Math.round((n / 1024 ** 3) * 10) / 10
+  return `${tenths < 10 ? tenths.toFixed(1) : Math.round(tenths)} GB`
+}
+
 /**
  * The free space check before saving a running session failed. It's a guess on purpose (the app
  * can't tell how much the save really adds to the disk file), so the UI offers Save anyway.
