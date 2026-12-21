@@ -320,14 +320,17 @@ export default function App() {
     saveVm(current)
   }
 
-  // anyway: the free space check refused this save and the user chose to save regardless
-  const saveVm = (vm: VmConfig, anyway = false) => {
+  // anyway: the free space check refused this save and the user chose to save regardless.
+  // fromTray: the window may be hidden, so it's shown when the save needs an answer
+  const saveVm = (vm: VmConfig, anyway = false, fromTray = false) => {
     const name = vm.name
+    const needsWindow = () => fromTray && window.vmm.showWindow().catch(() => undefined)
     guard(async () => {
       let r: SaveStateResult
       try {
         r = await window.vmm.saveState(name, anyway)
       } catch (e) {
+        needsWindow()
         const room = splitNoRoom(errText(e))
         if (room === null) throw e
         // the check is a guess and can be too strict, so the user gets the last word
@@ -337,6 +340,7 @@ export default function App() {
         return
       }
       if (r.method === 'needs-setup') {
+        needsWindow()
         setSetupFor({ vm, reason: r.reason })
       } else if (r.method === 'hibernate') {
         setHibernating((cur) => new Set(cur).add(name))
@@ -346,6 +350,19 @@ export default function App() {
       }
     }, `Could not save ${name}`)
   }
+
+  // Save state from the tray menu runs the toolbar's flow. The listener is added once and reads
+  // the latest list and saveVm from here
+  const trayRefs = useRef({ vms, saveVm })
+  trayRefs.current = { vms, saveVm }
+  useEffect(
+    () =>
+      window.vmm.onTraySaveState((name) => {
+        const vm = trayRefs.current.vms.find((v) => v.name === name)
+        if (vm) trayRefs.current.saveVm(vm, false, true)
+      }),
+    []
+  )
 
   // same choice the main process makes: the VM's own setting, or what the host has for auto
   const vmAccel = current?.accel === 'auto' ? host?.accel : current?.accel

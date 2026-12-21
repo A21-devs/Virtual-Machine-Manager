@@ -51,6 +51,7 @@ const api: VmmApi = {
   cloneInfo: (name) => ipcRenderer.invoke('cloneInfo', name),
   openDataFolder: () => ipcRenderer.invoke('openDataFolder'),
   showInFolder: (path) => ipcRenderer.invoke('showInFolder', path),
+  showWindow: () => ipcRenderer.invoke('showWindow'),
   openLog: (name) => ipcRenderer.invoke('openLog', name),
   readLog: (name) => ipcRenderer.invoke('readLog', name),
   onState: (cb) => listen('vm:state', cb),
@@ -60,7 +61,8 @@ const api: VmmApi = {
   onVmWork: (cb) => listen('vm:work', cb),
   onDiskHolds: (cb) => listen('vm:holds', cb),
   onUsage: (cb) => listen('vm:usage', cb),
-  onHostChanged: (cb) => listen('host:changed', () => cb())
+  onHostChanged: (cb) => listen('host:changed', () => cb()),
+  onTraySaveState: (cb) => listen('tray:save-state', cb)
 }
 
 contextBridge.exposeInMainWorld('vmm', api)

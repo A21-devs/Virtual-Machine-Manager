@@ -500,11 +500,36 @@ describe('trayMenu', () => {
     open: () => undefined,
     shutDown: () => undefined,
     resume: () => undefined,
+    saving: () => false,
+    saveState: () => undefined,
     forceOff: () => undefined,
     endWait: () => undefined,
     quit: () => undefined
   }
   const labels = (items: ReturnType<typeof trayMenu>): string[] => items.filter((i) => i.label).map((i) => i.label as string)
+
+  it('offers Save state for a running VM (#93)', () => {
+    const saved: string[] = []
+    const items = trayMenu({ ...base, names: ['kali'], saveState: (n) => saved.push(n) })
+    const vm = items.find((i) => i.label?.startsWith('kali'))
+    expect(vm?.submenu?.map((s) => [s.label, s.enabled])).toEqual([
+      ['Save state', true],
+      ['Shut down', true],
+      ['Force off', undefined]
+    ])
+    vm?.submenu?.find((s) => s.label === 'Save state')?.click?.()
+    expect(saved).toEqual(['kali'])
+  })
+
+  it('greys out Save state while the guest hibernates, and says so', () => {
+    const items = trayMenu({ ...base, names: ['kali', 'parrot'], saving: (n) => n === 'kali' })
+    const kali = items.find((i) => i.label?.startsWith('kali'))
+    const parrot = items.find((i) => i.label?.startsWith('parrot'))
+    expect(kali?.label).toBe('kali (saving state)')
+    expect(kali?.submenu?.find((s) => s.label === 'Save state')?.enabled).toBe(false)
+    expect(parrot?.label).toBe('parrot (running)')
+    expect(parrot?.submenu?.find((s) => s.label === 'Save state')?.enabled).toBe(true)
+  })
 
   it('says when no VM is running and offers Quit', () => {
     const items = trayMenu(base)
@@ -516,6 +541,7 @@ describe('trayMenu', () => {
     const vm = items.find((i) => i.label?.startsWith('win11'))
     expect(vm?.label).toBe('win11 (saving profile)')
     expect(vm?.submenu?.map((s) => [s.label, s.enabled])).toEqual([
+      ['Save state', false],
       ['Shut down', false],
       ['Force off', undefined]
     ])
@@ -528,6 +554,7 @@ describe('trayMenu', () => {
     expect(vm?.label).toBe('kali (paused)')
     expect(vm?.submenu?.map((s) => [s.label, s.enabled])).toEqual([
       ['Resume', true],
+      ['Save state', false],
       ['Shut down', false],
       ['Force off', undefined]
     ])
@@ -538,7 +565,7 @@ describe('trayMenu', () => {
   it('has no Resume for a running VM', () => {
     const items = trayMenu({ ...base, names: ['kali'] })
     const vm = items.find((i) => i.label?.startsWith('kali'))
-    expect(vm?.submenu?.map((s) => s.label)).toEqual(['Shut down', 'Force off'])
+    expect(vm?.submenu?.map((s) => s.label)).toEqual(['Save state', 'Shut down', 'Force off'])
   })
 
   it('disables Resume while the paused VM has work running', () => {

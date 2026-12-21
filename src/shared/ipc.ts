@@ -310,6 +310,8 @@ export interface VmmApi {
   openDataFolder(): Promise<void>
   /** opens Explorer with the file selected. Only files in the data folder or next to a VM's disk */
   showInFolder(path: string): Promise<void>
+  /** brings the window back from the tray, for a tray action that needs an answer */
+  showWindow(): Promise<void>
   /** empty when the log opened, otherwise the reason it didn't */
   openLog(name: string): Promise<string>
   readLog(name: string): Promise<string>
@@ -327,4 +329,6 @@ export interface VmmApi {
   onUsage(cb: (u: Record<string, VmUsage>) => void): () => void
   /** something in host() changed, for now the list of ISOs */
   onHostChanged(cb: () => void): () => void
+  /** Save state was picked in the tray menu for this VM */
+  onTraySaveState(cb: (name: string) => void): () => void
 }

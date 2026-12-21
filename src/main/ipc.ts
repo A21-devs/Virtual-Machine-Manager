@@ -28,7 +28,9 @@ export interface Backend {
   startVm: (name: string, resume: boolean) => Promise<StartResult>
   /** VMs with a profile operation or disk work running, and which */
   vmWork: () => Record<string, VmWork>
-  /** called whenever a VM starts or finishes work, returns a function that stops it */
+  /** the guest is hibernating for a Save state, so saving again is refused until it ends */
+  isHibernating: (name: string) => boolean
+  /** called whenever a VM starts or finishes work or a hibernate, returns a function that stops it */
   onWork: (cb: () => void) => () => void
   /** stops background work (ISO folder watcher, usage sampler) before the app quits */
   dispose: () => void
@@ -62,6 +64,17 @@ export function registerIpc(ctx: IpcContext): Backend {
   const profiles = new Profiles(paths, runner, announceWork)
   /** numbers each VM's toolbar Save state that hibernates, so only the newest reports a late finish */
   const hibernateWatches = new Map<string, number>()
+  /**
+   * VMs whose guest accepted a hibernate and hasn't ended it yet. A second request would only
+   * hibernate it again, and the tray menu greys out Save state for them like the toolbar does
+   */
+  const hibernating = new Set<string>()
+  const setHibernating = (name: string, on: boolean) => {
+    if (on === hibernating.has(name)) return
+    if (on) hibernating.add(name)
+    else hibernating.delete(name)
+    for (const cb of workListeners) cb()
+  }
   // the live preview: a JPEG sized for the preview box instead of QEMU's full-size PNG
   const previews = new PreviewCache((png) => {
     const img = nativeImage.createFromBuffer(png)
@@ -324,6 +337,7 @@ export function registerIpc(ctx: IpcContext): Backend {
     // a profile save may be waiting for this guest to hibernate, a second request would
     // hibernate it for the toolbar instead and the profile would snapshot the wrong save
     notBusy(name)
+    if (hibernating.has(name)) throw new Error(`${name} is already saving. It turns off by itself when it's done.`)
     const accel = runner.accelOf(name)
     if (!accel) throw new Error(`${name} is not running`)
     // savevm writes the RAM into the disk file, hibernating fills the guest's swap in it.
@@ -333,11 +347,15 @@ export function registerIpc(ctx: IpcContext): Backend {
     // right after the check (Save anyway writes just as much), so a compact or clone started on
     // another VM meanwhile leaves room for this save. Released once the guest is off
     const release = reserveSave(cfg)
+    // marked before the first await: the tray has no busy button like the toolbar, so a second
+    // click while the guest agent is still answering must be refused too
+    setHibernating(name, true)
     if (accel === 'tcg') {
       try {
         await runner.saveAndQuit(name)
       } finally {
         release()
+        setHibernating(name, false)
       }
       return { method: 'savevm' }
     }
@@ -347,6 +365,7 @@ export function registerIpc(ctx: IpcContext): Backend {
       await agentHibernate(runner.agentPortOf(name))
     } catch (e) {
       release()
+      setHibernating(name, false)
       // most likely qemu-guest-agent isn't installed yet, the UI offers the one-time setup
       return { method: 'needs-setup', reason: e instanceof Error ? e.message : String(e) }
     }
@@ -373,17 +392,34 @@ export function registerIpc(ctx: IpcContext): Backend {
         }
         // still running: a crash from here on is news again, like after a profile save's timeout
         if (end.how === 'timeout') runner.markExpectedExit(name, false)
+        // guest and host: it's off. timeout: still running, Save state can be tried again.
+        // late comes after a timeout, which already cleared it
+        setHibernating(name, false)
         send('vm:hibernate-end', end)
       },
       // after a timeout, a newer Save state or a profile save hibernates the guest itself and says so
       { current: () => hibernateWatches.get(name) === watch && !profiles.isBusy(name) }
     )
       .catch(() => undefined) // the window can be going away while the app quits, nobody to tell then
-      .finally(release)
+      .finally(() => {
+        release()
+        // in case the watch ended without a report. Not when a newer save of this VM is running
+        if (hibernateWatches.get(name) === watch) setHibernating(name, false)
+      })
     return { method: 'hibernate' }
   })
 
   ipcMain.handle('guestSetupCommand', () => guestSetup.command())
+
+  // a Save state started from the tray that needs an answer (guest setup, Save anyway) brings
+  // the hidden window back so the dialog or toast can be seen
+  ipcMain.handle('showWindow', () => {
+    const win = getWindow()
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  })
 
   ipcMain.handle('hasSaveState', (_e, name: string) => runner.hasSaveState(byName(name)))
   ipcMain.handle('hibernated', (_e, name: string) => profiles.hibernatedInfo(byName(name).name))
@@ -503,6 +539,7 @@ export function registerIpc(ctx: IpcContext): Backend {
     configs: () => listConfigs(paths),
     startVm,
     vmWork,
+    isHibernating: (name) => hibernating.has(name),
     onWork: (cb) => {
       workListeners.add(cb)
       return () => workListeners.delete(cb)

@@ -318,6 +318,7 @@ export function installMockApi(): void {
     },
     openDataFolder: async () => undefined,
     showInFolder: async () => undefined,
+    showWindow: async () => undefined,
     openLog: async () => '',
     readLog: async (name) => `> qemu-system-x86_64.exe -name ${name} -machine q35,accel=whpx,kernel-irqchip=off ...`,
     onState: (cb) => {
@@ -327,6 +328,8 @@ export function installMockApi(): void {
     onCrash: () => () => undefined,
     onAutostartIssue: () => () => undefined,
     onHibernateEnd: () => () => undefined,
+    // there's no tray in the browser
+    onTraySaveState: () => () => undefined,
     onDiskHolds: (cb) => {
       holdListeners.add(cb)
       return () => holdListeners.delete(cb)
