@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { defaultConfig, type PortForward } from '@shared/config'
 import { errorWithFile, splitFileError, type PortState } from '@shared/ipc'
-import { CLONE_SUFFIX, COMPACT_SUFFIX, LINK_SUFFIX, cloneVm, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, shiftForwards } from '../src/main/disks'
+import { CLONE_SUFFIX, COMPACT_SUFFIX, LINK_SUFFIX, cloneVm, linkedCloneRefusal, recoverLinkedClones, removeUnfinishedCompacts, removeUnfinishedDisks, shiftForwards } from '../src/main/disks'
 import { dataPaths } from '../src/main/paths'
-import type { VmRunner } from '../src/main/vmRunner'
+import { QUICKSAVE, type VmRunner } from '../src/main/vmRunner'
 import { suggestCloneName } from '../src/renderer/src/components/CloneDialog'
 
 const withFwd = (name: string, forwards: PortForward[]) => ({ ...defaultConfig(name, 'C:\\VMs\\disks'), forwards })
@@ -355,5 +355,18 @@ describe('linked clone that fails and cannot undo itself', () => {
     // nothing to show: the VM works, only the tidying up waits
     expect(splitFileError((err as Error).message).file).toBeNull()
     expect(holds).toEqual([])
+  })
+})
+
+describe('linkedCloneRefusal', () => {
+  const snap = (name: string) => ({ name, vmStateSize: 0, dateSec: 0 })
+
+  it('allows a disk without snapshots', () => {
+    expect(linkedCloneRefusal([])).toBeNull()
+  })
+
+  it('names a save state or profiles, like resize and compact do', () => {
+    expect(linkedCloneRefusal([snap(QUICKSAVE)])).toMatch(/this VM's save state would be stuck inside it/)
+    expect(linkedCloneRefusal([snap('p-1'), snap(QUICKSAVE)])).toMatch(/this VM's profiles would be stuck inside it\. Delete them first, or make a full clone\./)
   })
 })
