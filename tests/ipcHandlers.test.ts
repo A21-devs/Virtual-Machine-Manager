@@ -10,7 +10,7 @@ import { normalizeSettings } from '../src/main/settings'
 import { dataPaths, type DataPaths } from '../src/main/paths'
 import { Profiles } from '../src/main/profiles'
 import { saveConfig } from '../src/main/store'
-import { VmRunner } from '../src/main/vmRunner'
+import { QUICKSAVE, VmRunner } from '../src/main/vmRunner'
 
 /**
  * A harness for the handlers in src/main/ipc.ts (#270). Electron's ipcMain is replaced by a map
@@ -270,5 +270,42 @@ describe('saveState handler, hibernate end (#287)', () => {
     expect(expected).toHaveBeenLastCalledWith('Kali', false)
     expect(markers().hibernatedInfo('Kali')).toBeNull()
     expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'timeout' }])
+  })
+})
+
+describe('start handler with a save state (#287)', () => {
+  it('loads QUICKSAVE and drops it once, right after', async () => {
+    addVm('Kali')
+    vi.spyOn(VmRunner.prototype, 'hasSaveState').mockResolvedValue(true)
+    const start = vi.spyOn(VmRunner.prototype, 'start').mockResolvedValue()
+    const drop = vi.spyOn(VmRunner.prototype, 'deleteSnapshotLive').mockResolvedValue()
+    await expect(invoke('start', 'Kali', { resume: true })).resolves.toEqual({ resumed: true })
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start.mock.calls[0][1]).toEqual({ loadState: QUICKSAVE })
+    expect(drop).toHaveBeenCalledTimes(1)
+    expect(drop).toHaveBeenCalledWith('Kali', QUICKSAVE)
+    expect(drop.mock.invocationCallOrder[0]).toBeGreaterThan(start.mock.invocationCallOrder[0])
+  })
+
+  it("says so when the used save state can't be dropped, the VM still counts as resumed", async () => {
+    addVm('Kali')
+    vi.spyOn(VmRunner.prototype, 'hasSaveState').mockResolvedValue(true)
+    vi.spyOn(VmRunner.prototype, 'start').mockResolvedValue()
+    vi.spyOn(VmRunner.prototype, 'deleteSnapshotLive').mockRejectedValue(new Error('Snapshot is in use'))
+    const result = await invoke<{ resumed: boolean; warning?: string }>('start', 'Kali', { resume: true })
+    expect(result.resumed).toBe(true)
+    expect(result.warning).toMatch(/could not be removed after loading it \(Snapshot is in use\)/)
+  })
+
+  it('boots normally without resume, or when there is no save state', async () => {
+    addVm('Kali')
+    const has = vi.spyOn(VmRunner.prototype, 'hasSaveState').mockResolvedValue(false)
+    const start = vi.spyOn(VmRunner.prototype, 'start').mockResolvedValue()
+    const drop = vi.spyOn(VmRunner.prototype, 'deleteSnapshotLive').mockResolvedValue()
+    await expect(invoke('start', 'Kali', { resume: true })).resolves.toEqual({ resumed: false })
+    has.mockResolvedValue(true)
+    await expect(invoke('start', 'Kali')).resolves.toEqual({ resumed: false })
+    expect(start.mock.calls.map((c) => c[1])).toEqual([undefined, undefined])
+    expect(drop).not.toHaveBeenCalled()
   })
 })
