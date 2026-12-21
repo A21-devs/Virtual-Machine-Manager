@@ -404,6 +404,9 @@ export function trayMenu(o: {
   open: () => void
   shutDown: (name: string) => void
   resume: (name: string) => void
+  /** the guest is hibernating for a Save state */
+  saving: (name: string) => boolean
+  saveState: (name: string) => void
   forceOff: (name: string) => void
   endWait: (quit: boolean) => void
   quit: () => void
@@ -411,13 +414,16 @@ export function trayMenu(o: {
   const vmItems: TrayItem[] = o.names.map((n) => {
     const status = o.status(n)
     const w = o.work[n]
+    const saving = o.saving(n)
     return {
       // during a profile save the VM still shows as running until the guest has hibernated
-      label: `${n} (${w ? workLabel[w].toLowerCase() : status})`,
+      label: `${n} (${w ? workLabel[w].toLowerCase() : saving ? 'saving state' : status})`,
       submenu: [
         // a paused VM can't react to Shut down, so without this the window had to be opened to
         // get it going again. Only there for paused ones, like the toolbar's Resume
         ...(status === 'paused' ? [{ label: 'Resume', enabled: !w, click: () => o.resume(n) }] : []),
+        // same rules as the toolbar: running, no work, not already hibernating
+        { label: 'Save state', enabled: status === 'running' && !w && !saving, click: () => o.saveState(n) },
         // a power button press in the middle of a hibernate can turn it into a plain shutdown.
         // Same rule as the toolbar: everything but Force off waits for the work
         { label: 'Shut down', enabled: status === 'running' && !w, click: () => o.shutDown(n) },

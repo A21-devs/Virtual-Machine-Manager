@@ -113,6 +113,8 @@ function updateTrayMenu(): void {
     open: showWindow,
     shutDown: (n) => void shutDownFromTray(n),
     resume: (n) => void resumeFromTray(n),
+    saving: (n) => backend?.isHibernating(n) ?? false,
+    saveState: saveStateFromTray,
     forceOff: (n) => runner.kill(n),
     endWait: (q) => quitFlow?.endWait(q),
     quit: () => void quitFlow?.requestQuit()
@@ -149,6 +151,21 @@ async function resumeFromTray(name: string): Promise<void> {
   } catch (e) {
     trayFailed(`Couldn't resume ${name}`, e)
   }
+}
+
+/**
+ * Save state runs in the window like the toolbar's, so the guest setup dialog, Save anyway and
+ * the saving state behave the same. The window stays hidden unless the save needs an answer.
+ */
+function saveStateFromTray(name: string): void {
+  if (!backend || backend.vmWork()[name] || backend.isHibernating(name) || backend.runner.state(name).status !== 'running') return
+  if (!mainWindow) {
+    // closed rather than hidden: nothing is listening, so open it and let the toolbar do it
+    showWindow()
+    tray?.displayBalloon({ title: `${name} wasn't saved`, content: 'The window had to be opened first. Use Save state in the toolbar.', noSound: true })
+    return
+  }
+  mainWindow.webContents.send('tray:save-state', name)
 }
 
 // the first time the window goes to the tray in a run, say where it went. On Windows 11 a new
