@@ -87,11 +87,17 @@ export default function VmDetail(props: Props) {
   }, [vm.name, status])
   const hibernatedInfo = hibernated?.name === vm.name ? hibernated.info : null
   const isHibernated = hibernatedInfo !== null
-  // hardware edits that can keep the saved session from resuming (#30)
-  const risks = isHibernated ? resumeRisks(vm, form) : []
+  // hardware edits that can keep the saved session from resuming (#30). Compared with what the
+  // guest hibernated with (#260), so an earlier risky save keeps warning and undoing it stops the
+  // warning. A marker from before that has no hardware, then the saved config stands in for it
+  const hibernatedWith = hibernatedInfo?.hardware ? { ...vm, ...hibernatedInfo.hardware } : vm
+  const risks = isHibernated ? resumeRisks(hibernatedWith, form) : []
   const resumeWarning = risks.length
-    ? `${vm.name} is hibernated with its session saved on its disk. Changing the ${andList(risks)} can make it fail to resume, and that session is lost. To keep it, power it on and shut it down from inside first.`
+    ? `${vm.name} is hibernated with its session saved on its disk. Changing the ${andList(risks)} from what it hibernated with can make it fail to resume, and that session is lost. To keep it, power it on and shut it down from inside first.`
     : null
+  // only ask on Save about a risk this edit adds: one that was saved before was asked about then
+  const savedRisks = isHibernated ? resumeRisks(hibernatedWith, vm) : []
+  const newRisks = risks.filter((r) => !savedRisks.includes(r) || resumeRisks(vm, form).includes(r))
   const disk = read?.info ?? null
   // the size is only used to make the disk file. Once there is one (or it's held at its base after a
   // failed linked clone) Grow disk is the way to change it, and a number saved here would only be wrong
@@ -111,7 +117,7 @@ export default function VmDetail(props: Props) {
   const canSave = dirty && !nameError && !diskError && !argsError && !forwardsInvalid && !locked
 
   const saveForm = () => {
-    if (resumeWarning && !confirm(`${resumeWarning}\n\nSave the changes anyway?`)) return
+    if (newRisks.length && resumeWarning && !confirm(`${resumeWarning}\n\nSave the changes anyway?`)) return
     onSave(form, vm.name)
   }
 
@@ -286,7 +292,18 @@ function Summary({
   // when matters most on a clone, which gets its source's session however old it is (#271)
   if (hibernated && status === 'off') {
     const since = hibernated.at !== null ? ` on ${when(hibernated.at)}` : ''
-    rows.splice(1, 0, ['Saved session', `The guest hibernated${since}. Power on resumes what was open`])
+    // hardware saved since it hibernated (#260): resuming is now the unlikely outcome
+    const changed = hibernated.hardware ? resumeRisks({ ...vm, ...hibernated.hardware }, vm) : []
+    rows.splice(1, 0, [
+      'Saved session',
+      changed.length ? (
+        <span className="warn-text">
+          The guest hibernated{since}, and its {andList(changed)} changed since. Power on may not resume what was open, and the session can be lost
+        </span>
+      ) : (
+        `The guest hibernated${since}. Power on resumes what was open`
+      )
+    ])
   }
   // first, it's the one thing about this VM that needs doing before anything else
   if (diskHold) rows.unshift(['Power on', <span className="warn-text">Not possible until its disk is back in place. {diskHold}</span>])

@@ -1,7 +1,7 @@
 ﻿// Fake backend so the UI can run in a normal browser (npm run dev:web).
 // Handy for working on layout without booting real VMs.
 import { defaultConfig, type VmConfig } from '@shared/config'
-import { errorWithFile, gbText, noRoomError, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
+import { errorWithFile, gbText, noRoomError, resumeHardware, type HibernatedInfo, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
 
 // a gray "desktop" so the preview and profile thumbnails have something to show
 function fakeScreen(label: string): string {
@@ -27,8 +27,8 @@ export function installMockApi(): void {
   const later = (ms: number, fn: () => void) => setTimeout(fn, ms)
   const saved = new Set<string>(['Parrot Home'])
   // VMs put away with a hibernate save, like the marker the real backend keeps. Windows 11 starts that way
-  // by when the guest hibernated
-  const hibernated = new Map<string, number>([['Windows 11', Date.now() - 3 * 86_400_000]])
+  // when the guest hibernated and with what hardware, like the real marker
+  const hibernated = new Map<string, HibernatedInfo>([['Windows 11', { at: Date.now() - 3 * 86_400_000, hardware: resumeHardware(vms[2]) }]])
   const day = 86_400_000
   const profiles: Record<string, Profile[]> = {
     Kali: [
@@ -114,6 +114,12 @@ export function installMockApi(): void {
         profiles[cfg.name] = profiles[prev]
         delete profiles[prev]
       }
+      // the real marker moves with the profiles folder
+      const marker = prev && prev !== cfg.name ? hibernated.get(prev) : undefined
+      if (prev && marker) {
+        hibernated.set(cfg.name, marker)
+        hibernated.delete(prev)
+      }
       vms = vms.filter((v) => v.name !== prev && v.name !== cfg.name).concat(cfg)
       return cfg
     },
@@ -150,13 +156,14 @@ export function installMockApi(): void {
       if (driveFull && !anyway) throw noRoom(name)
       // the mock pretends to be WHPX: the guest hibernates and powers off by itself
       later(1500, () => {
-        hibernated.set(name, Date.now())
+        const v = vms.find((x) => x.name === name)
+        hibernated.set(name, { at: Date.now(), hardware: v ? resumeHardware(v) : null })
         emit({ name, status: 'off', pid: null, startedAt: null })
       })
       return { method: 'hibernate' }
     },
     hasSaveState: async (name) => saved.has(name),
-    hibernated: async (name) => (hibernated.has(name) ? { at: hibernated.get(name) ?? null } : null),
+    hibernated: async (name) => hibernated.get(name) ?? null,
     discardSaveState: async (name) => void saved.delete(name),
     // a real held VM lists no profiles (its disk isn't there to read), the mock keeps them so the
     // disabled Launch and Delete can be looked at with ?held=
@@ -255,8 +262,8 @@ export function installMockApi(): void {
         vms = [...vms, copy]
         // the copied disk holds the same hibernated session, like the real backend's marker
         // with the source's time, the session is from then
-        const at = hibernated.get(name)
-        if (at !== undefined) hibernated.set(n, at)
+        const marker = hibernated.get(name)
+        if (marker) hibernated.set(n, marker)
         return copy
       }),
     cloneInfo: async (name) => {

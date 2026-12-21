@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from '@renderer/App'
 import { when } from '@renderer/util'
+import type { ResumeHardware } from '@shared/ipc'
 import { installVmm } from './vmm'
 import { renderApp } from './app'
 
@@ -11,8 +12,8 @@ import { renderApp } from './app'
 // 3 Dec 2026, 14:05 local time, shown the way the profile dates are
 const AT = new Date(2026, 11, 3, 14, 5).getTime()
 
-async function openVm(name: string, hibernated: boolean, at: number | null = AT) {
-  const vmm = installVmm({ hibernated: async (n) => (hibernated && n === name ? { at } : null) })
+async function openVm(name: string, hibernated: boolean, at: number | null = AT, hardware: ResumeHardware | null = null) {
+  const vmm = installVmm({ hibernated: async (n) => (hibernated && n === name ? { at, hardware } : null) })
   const save = vi.spyOn(vmm, 'save')
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   const user = userEvent.setup()
@@ -54,12 +55,12 @@ describe('a VM put away hibernated', () => {
     const region = screen.getAllByRole('status').find((r) => r.tagName === 'DIV' && r.closest('.hardware'))!
     expect(region.textContent).toBe('')
     fireEvent.change(ram, { target: { value: '8192' } })
-    const warning = screen.getByText(/Changing the memory can make it fail to resume/)
+    const warning = screen.getByText(/Changing the memory from what it hibernated with can make it fail to resume/)
     expect(warning).toBe(region)
     expect(warning.textContent).toMatch(/^Windows 11 is hibernated with its session saved on its disk\./)
     expect(warning.getAttribute('role')).toBe('status')
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Changing the memory can make it fail to resume[\s\S]*Save the changes anyway\?$/))
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Changing the memory from what it hibernated with can make it fail to resume[\s\S]*Save the changes anyway\?$/))
     // answered no
     expect(save).not.toHaveBeenCalled()
   })
