@@ -193,6 +193,12 @@ export interface DiskInfo {
   snapshotCount: number
 }
 
+/** What the clone dialog needs to know before Clone is clicked. The clone itself checks again. */
+export interface CloneInfo {
+  /** why a linked clone would be refused (profiles or a save state on the disk), or null */
+  linkedRefusal: string | null
+}
+
 /** Everything the renderer can call. Implemented in main/ipc.ts, exposed in preload. */
 export interface VmmApi {
   host(): Promise<HostInfo>
@@ -251,6 +257,8 @@ export interface VmmApi {
   importIso(path: string, mode: 'copy' | 'reference'): Promise<string>
   /** copies a powered-off VM under a new name and returns the new VM's config. linked = share the disk as a base */
   clone(name: string, newName: string, linked: boolean): Promise<VmConfig>
+  /** what the clone dialog shows before a clone, see CloneInfo */
+  cloneInfo(name: string): Promise<CloneInfo>
   diskInfo(name: string): Promise<DiskInfo>
   /** grows the disk to sizeGB (never shrinks) and saves that size in the config. VM must be off */
   resizeDisk(name: string, sizeGB: number): Promise<void>
