@@ -165,7 +165,14 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
         </button>
       </div>
       {t.body && (
-        <pre ref={bodyRef} className="toast-body" tabIndex={overflows ? 0 : undefined} aria-label={overflows ? 'Details' : undefined}>
+        // a plain <pre> is generic and can't carry a name, a group can (and isn't a landmark like region)
+        <pre
+          ref={bodyRef}
+          className="toast-body"
+          tabIndex={overflows ? 0 : undefined}
+          role={overflows ? 'group' : undefined}
+          aria-label={overflows ? 'Details' : undefined}
+        >
           {t.body}
         </pre>
       )}

@@ -262,7 +262,8 @@ describe('Toasts for screen readers (#261)', () => {
       push('error', 'Long', 'x'.repeat(400))
     })
     expect(screen.getByText('No room').hasAttribute('tabindex')).toBe(false)
-    const long = screen.getByRole('generic', { name: 'Details' })
+    expect(screen.getByText('No room').hasAttribute('role')).toBe(false)
+    const long = screen.getByRole('group', { name: 'Details' })
     expect(long.tabIndex).toBe(0)
     // Copy, Close of the first toast, then Copy, Close and the body of the second
     for (let i = 0; i < 5; i++) await user.tab()
