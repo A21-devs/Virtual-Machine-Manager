@@ -95,9 +95,9 @@ export default function VmDetail(props: Props) {
   const resumeWarning = risks.length
     ? `${vm.name} is hibernated with its session saved on its disk. Changing the ${andList(risks)} from what it hibernated with can make it fail to resume, and that session is lost. To keep it, power it on and shut it down from inside first.`
     : null
-  // only ask on Save about a risk this edit adds: one that was saved before was asked about then
-  const savedRisks = isHibernated ? resumeRisks(hibernatedWith, vm) : []
-  const newRisks = risks.filter((r) => !savedRisks.includes(r) || resumeRisks(vm, form).includes(r))
+  // only ask on Save about risky fields this edit touches: one that was saved before was asked about then
+  const editedRisks = resumeRisks(vm, form)
+  const newRisks = risks.filter((r) => editedRisks.includes(r))
   const disk = read?.info ?? null
   // the size is only used to make the disk file. Once there is one (or it's held at its base after a
   // failed linked clone) Grow disk is the way to change it, and a number saved here would only be wrong
