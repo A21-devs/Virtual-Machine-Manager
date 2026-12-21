@@ -125,14 +125,15 @@ export class Profiles {
 
   /**
    * The marker with when the guest hibernated, or null when there is none. A marker that can't be
-   * read (cut off while it was written) still means the session is there, just not since when.
+   * read (cut off while it was written, or held open by another program) still means the session
+   * is there, just not since when, the same answer isHibernated gives.
    */
   hibernatedInfo(vm: string): HibernatedInfo | null {
     let text: string
     try {
       text = readFileSync(this.hibernatedFile(vm), 'utf8')
-    } catch {
-      return null
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : { at: null }
     }
     try {
       const at = (JSON.parse(text) as { at?: unknown }).at

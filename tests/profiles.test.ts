@@ -114,6 +114,14 @@ describe('hibernatedInfo (#271)', () => {
     expect(profiles.hibernatedInfo('a')).toEqual({ at: null })
   })
 
+  it("doesn't drop the marker when reading it fails for another reason than a missing file", () => {
+    const { paths, profiles } = setup()
+    // a folder where the file should be: it exists, but reading it fails with EISDIR
+    mkdirSync(join(paths.profiles, 'a', 'hibernated.json'), { recursive: true })
+    expect(profiles.isHibernated('a')).toBe(true)
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: null })
+  })
+
   it("gives a clone its source's time", () => {
     const { profiles } = setup()
     profiles.markHibernated('a')
