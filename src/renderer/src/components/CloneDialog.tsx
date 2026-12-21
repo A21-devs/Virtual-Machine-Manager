@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import { validateVmName } from '@shared/config'
-import { splitFileError } from '@shared/ipc'
+import { splitFileError, type CloneInfo } from '@shared/ipc'
 import Modal from './Modal'
-import { errText } from '../util'
+import { errText, gbOf } from '../util'
 
 interface Props {
   source: string
@@ -28,6 +28,8 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
   const [linked, setLinked] = useState(true)
   // why a linked clone would be refused (profiles or a save state), null when it can be made
   const [linkedRefusal, setLinkedRefusal] = useState<string | null>(null)
+  // what a full clone needs and the drive has, null until cloneInfo answers
+  const [space, setSpace] = useState<Pick<CloneInfo, 'fullBytes' | 'free' | 'drive' | 'fullRefusal'> | null>(null)
   // Clone waits for that answer, or an Enter right after opening would send a refused linked clone
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -43,6 +45,7 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
       .then((info) => {
         if (!live) return
         setLinkedRefusal(info.linkedRefusal)
+        setSpace(info)
         // don't open on a choice the clone will refuse (#272)
         if (info.linkedRefusal) setLinked(false)
       })
@@ -119,10 +122,22 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
           </span>
         </label>
         <label className="radio">
-          <input type="radio" name="clone-kind" checked={!linked} onChange={() => setLinked(false)} />
+          <input
+            type="radio"
+            name="clone-kind"
+            checked={!linked}
+            aria-describedby={space && space.fullBytes > 0 ? 'clone-full-space' : undefined}
+            onChange={() => setLinked(false)}
+          />
           <span>
             Full clone
             <span className="prop-hint"> · an independent copy, takes as long and as much space as copying the disk.</span>
+            {/* the clone checks again when it runs, this is only so the choice can be made up front (#273) */}
+            {space && space.fullBytes > 0 && (
+              <span id="clone-full-space" className={`clone-space ${space.fullRefusal ? 'prop-error' : 'prop-hint'}`}>
+                {space.fullRefusal ?? `About ${gbOf(space.fullBytes)}${space.free !== null ? `, ${gbOf(space.free)} free on ${space.drive}` : ''}.`}
+              </span>
+            )}
           </span>
         </label>
       </fieldset>

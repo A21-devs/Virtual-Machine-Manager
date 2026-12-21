@@ -400,4 +400,4 @@ fieldset:disabled input, fieldset:disabled select { color: var(--text-3); }
 .radio { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
 .radio input { margin-top: 3px; accent-color: var(--accent); }
 .radio.disabled { color: var(--text-3); }
-.clone-refusal { display: block; margin-top: 2px; }
+.clone-refusal, .clone-space { display: block; margin-top: 2px; }
