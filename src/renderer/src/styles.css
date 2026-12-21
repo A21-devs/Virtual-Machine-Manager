@@ -273,6 +273,7 @@ fieldset:disabled input, fieldset:disabled select { color: var(--text-3); }
 .toast-head { display: flex; align-items: flex-start; gap: 8px; }
 .toast-head strong { flex: 1; min-width: 0; }
 .toast-close { width: 22px; height: 22px; margin: -3px -6px -3px 0; }
+.toast-copy { width: 22px; height: 22px; margin: -3px 0; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 

@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Check, Copy, X } from 'lucide-react'
 import { dropVmActions } from '../util'
 
 export type ToastKind = 'ok' | 'error' | 'info'
@@ -82,9 +82,57 @@ export function selectionIn(el: HTMLElement): string | null {
   return inside ? `${sel.anchorOffset}:${sel.focusOffset}:${sel.toString()}` : null
 }
 
+/** what Copy puts on the clipboard: the title, then the body, the way it would be pasted into an issue */
+export function toastText(t: Pick<Toast, 'title' | 'body'>): string {
+  return t.body ? `${t.title}\n\n${t.body}` : t.title
+}
+
+/**
+ * The body only takes a tab stop when it has more text than fits (max-height in styles.css), so
+ * it can be scrolled with the arrow keys and selected with Ctrl+A. A short body stays out of the
+ * tab order (#276).
+ */
+function useOverflows(text: string | undefined) {
+  const ref = useRef<HTMLPreElement>(null)
+  const [overflows, setOverflows] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    setOverflows(el !== null && el.scrollHeight > el.clientHeight)
+  }, [text])
+  return [ref, overflows] as const
+}
+
+function CopyButton({ t }: { t: Toast }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  useEffect(() => {
+    if (state === 'idle') return
+    const timer = setTimeout(() => setState('idle'), 1500)
+    return () => clearTimeout(timer)
+  }, [state])
+  const label = state === 'copied' ? 'Copied' : state === 'failed' ? "Couldn't copy" : 'Copy error text'
+  return (
+    <button
+      type="button"
+      className="icon-btn toast-copy"
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation()
+        navigator.clipboard.writeText(toastText(t)).then(
+          () => setState('copied'),
+          () => setState('failed')
+        )
+      }}
+    >
+      {state === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+    </button>
+  )
+}
+
 function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) {
   // the selection when the mouse went down on the card, see selectionIn
   const atPress = useRef<string | null>(null)
+  const [bodyRef, overflows] = useOverflows(t.body)
   return (
     <div
       className={`toast ${t.kind}`}
@@ -102,6 +150,7 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
     >
       <div className="toast-head">
         <strong>{t.title}</strong>
+        {t.kind === 'error' && <CopyButton t={t} />}
         {/* clicking the toast outside its body closes it too, this is the way to do it from the keyboard */}
         <button
           type="button"
@@ -115,7 +164,18 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
           <X size={14} />
         </button>
       </div>
-      {t.body && <pre className="toast-body">{t.body}</pre>}
+      {t.body && (
+        // a plain <pre> is generic and can't carry a name, a group can (and isn't a landmark like region)
+        <pre
+          ref={bodyRef}
+          className="toast-body"
+          tabIndex={overflows ? 0 : undefined}
+          role={overflows ? 'group' : undefined}
+          aria-label={overflows ? 'Details' : undefined}
+        >
+          {t.body}
+        </pre>
+      )}
       {t.action && (
         <button
           type="button"
