@@ -122,6 +122,24 @@ describe('hibernatedInfo (#271)', () => {
     expect(profiles.hibernatedInfo('a')).toEqual({ at: null, hardware: null })
   })
 
+  it('keeps the hardware the guest hibernated with (#260)', () => {
+    const { profiles } = setup()
+    profiles.markHibernated({ ...defaultConfig('a', 'C:\\VMs\\disks'), cpus: 6, ramMB: 6144 })
+    expect(profiles.hibernatedInfo('a')?.hardware).toMatchObject({ cpus: 6, ramMB: 6144 })
+    // it moves with a rename, like the rest of the marker
+    profiles.rename('a', 'b')
+    expect(profiles.hibernatedInfo('b')?.hardware).toMatchObject({ cpus: 6, ramMB: 6144 })
+  })
+
+  it('has no hardware for a marker from before it was kept, or one with half of it', () => {
+    const { paths, profiles } = setup()
+    mkdirSync(join(paths.profiles, 'a'), { recursive: true })
+    writeFileSync(join(paths.profiles, 'a', 'hibernated.json'), JSON.stringify({ at: 5 }))
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: 5, hardware: null })
+    writeFileSync(join(paths.profiles, 'a', 'hibernated.json'), JSON.stringify({ at: 5, hardware: { cpus: 2, ramMB: 2048 } }))
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: 5, hardware: null })
+  })
+
   it("gives a clone its source's time", () => {
     const { profiles } = setup()
     profiles.markHibernated(defaultConfig('a', 'C:\\VMs\\disks'))

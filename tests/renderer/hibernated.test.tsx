@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from '@renderer/App'
 import { when } from '@renderer/util'
-import type { ResumeHardware } from '@shared/ipc'
+import { defaultConfig } from '@shared/config'
+import { resumeHardware, type ResumeHardware } from '@shared/ipc'
 import { installVmm } from './vmm'
 import { renderApp } from './app'
 
@@ -87,6 +88,56 @@ describe('a VM put away hibernated', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(confirm).not.toHaveBeenCalled()
     expect(save).toHaveBeenCalled()
+  })
+})
+
+describe('comparing with the hardware it hibernated with (#260)', () => {
+  // the mock's Windows 11 is saved with 8 cores, 16 GB and UEFI; say it hibernated with 8 GB
+  const hibernatedWith = async (): Promise<ResumeHardware> => ({
+    ...resumeHardware({ ...defaultConfig('Windows 11', 'C:\\VMs\\disks'), cpus: 8, firmware: 'uefi' }),
+    ramMB: 8192
+  })
+
+  it('says on the Summary that the memory changed since it hibernated', async () => {
+    await openVm('Windows 11', true, AT, await hibernatedWith())
+    expect(await screen.findByText(/^The guest hibernated on .*, and its memory changed since\. Power on may not resume what was open/)).toBeTruthy()
+  })
+
+  it('keeps warning on the Hardware tab after the risky change was saved', async () => {
+    const { user } = await openVm('Windows 11', true, AT, await hibernatedWith())
+    await user.click(await screen.findByRole('tab', { name: 'Hardware' }))
+    expect(screen.getByText(/Changing the memory from what it hibernated with can make it fail to resume/)).toBeTruthy()
+  })
+
+  it('stops warning when the change is undone, and saves that without asking', async () => {
+    const { user, save, confirm } = await openVm('Windows 11', true, AT, await hibernatedWith())
+    await user.click(await screen.findByRole('tab', { name: 'Hardware' }))
+    const [, ram] = screen.getAllByRole('slider')
+    fireEvent.change(ram, { target: { value: '8192' } })
+    expect(screen.queryByText(/can make it fail to resume/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ ramMB: 8192 }), 'Windows 11')
+  })
+
+  it("doesn't ask again about the saved change when something safe is edited", async () => {
+    const { user, save, confirm } = await openVm('Windows 11', true, AT, await hibernatedWith())
+    await user.click(await screen.findByRole('tab', { name: 'Hardware' }))
+    const name = screen.getByDisplayValue('Windows 11')
+    await user.clear(name)
+    await user.type(name, 'Win 11')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalled()
+  })
+
+  it('asks again when the edit changes the memory once more', async () => {
+    const { user, confirm } = await openVm('Windows 11', true, AT, await hibernatedWith())
+    await user.click(await screen.findByRole('tab', { name: 'Hardware' }))
+    const [, ram] = screen.getAllByRole('slider')
+    fireEvent.change(ram, { target: { value: '12288' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
   })
 })
 
