@@ -103,6 +103,22 @@ describe('clone handler', () => {
   })
 })
 
+describe('disk info handlers', () => {
+  it('cloneInfo answers for the VM by name, and refuses one that is not there', async () => {
+    addVm('Kali')
+    await expect(invoke('cloneInfo', 'Kali')).resolves.toMatchObject({ linkedRefusal: null, fullBytes: 1024, fullRefusal: null })
+    await expect(invoke('cloneInfo', 'Nope')).rejects.toThrow(/No VM called "Nope"/)
+  })
+
+  it("diskInfo says there's no disk before the first boot, without asking qemu-img", async () => {
+    const cfg = addVm('Fresh')
+    rmSync(cfg.diskPath)
+    const info = vi.spyOn(img, 'info')
+    await expect(invoke('diskInfo', 'Fresh')).resolves.toEqual({ exists: false, virtualBytes: 0, actualBytes: 0, backingFile: null, snapshotCount: 0 })
+    expect(info).not.toHaveBeenCalled()
+  })
+})
+
 describe('remove handler', () => {
   it('clears the marker and keeps the profiles folder', async () => {
     const src = addVm('Kali')
