@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import Toasts, { useToasts, type PushToast } from '@renderer/components/Toasts'
+import Toasts, { toastText, useToasts, type PushToast } from '@renderer/components/Toasts'
 
 describe('useToasts', () => {
   it('closes ok and info toasts after 3.5 s', () => {
@@ -88,6 +88,8 @@ describe('Toasts for screen readers (#261)', () => {
     const user = userEvent.setup()
     render(<Stack />)
     act(() => push('error', 'Could not start Kali'))
+    // an error's Copy button comes first
+    await user.tab()
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: Could not start Kali' }))
     await user.keyboard('{Enter}')
@@ -111,6 +113,7 @@ describe('Toasts for screen readers (#261)', () => {
       push('error', 'First')
       push('error', 'Second')
     })
+    await user.tab()
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: First' }))
     await user.keyboard('{Enter}')
@@ -218,5 +221,58 @@ describe('Toasts for screen readers (#261)', () => {
     expect(run).toHaveBeenCalledTimes(1)
     // the error was the last toast, so focus goes back to the one before it
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: Saved Kali' }))
+  })
+
+  it('copies an error with its Copy button, without closing it (#276)', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    render(<Stack />)
+    act(() => push('error', 'Could not start Kali', 'qemu-system-x86_64: -accel whpx: No accelerator found'))
+    await user.click(screen.getByRole('button', { name: 'Copy error text' }))
+    expect(writeText).toHaveBeenCalledWith('Could not start Kali\n\nqemu-system-x86_64: -accel whpx: No accelerator found')
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
+    expect(screen.getByText('Could not start Kali')).toBeTruthy()
+  })
+
+  it('says so when the clipboard refuses', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    render(<Stack />)
+    act(() => push('error', 'Could not start Kali'))
+    await user.click(screen.getByRole('button', { name: 'Copy error text' }))
+    expect(await screen.findByRole('button', { name: "Couldn't copy" })).toBeTruthy()
+  })
+
+  it('only errors get a Copy button', () => {
+    render(<Stack />)
+    act(() => push('info', 'Copying kali.iso', 'About a minute left', { sticky: true }))
+    expect(screen.queryByRole('button', { name: 'Copy error text' })).toBeNull()
+  })
+
+  it('puts a body that overflows in the tab order, and a short one not', async () => {
+    // jsdom doesn't lay anything out, so give every <pre> a height and the long one more content
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(140)
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.textContent && this.textContent.length > 100 ? 600 : 40
+    })
+    const user = userEvent.setup()
+    render(<Stack />)
+    act(() => {
+      push('error', 'Short', 'No room')
+      push('error', 'Long', 'x'.repeat(400))
+    })
+    expect(screen.getByText('No room').hasAttribute('tabindex')).toBe(false)
+    const long = screen.getByRole('generic', { name: 'Details' })
+    expect(long.tabIndex).toBe(0)
+    // Copy, Close of the first toast, then Copy, Close and the body of the second
+    for (let i = 0; i < 5; i++) await user.tab()
+    expect(document.activeElement).toBe(long)
+  })
+})
+
+describe('toastText', () => {
+  it('joins the title and body with a blank line, or gives the title alone', () => {
+    expect(toastText({ title: 'Could not save Kali', body: 'No room' })).toBe('Could not save Kali\n\nNo room')
+    expect(toastText({ title: 'Could not save Kali' })).toBe('Could not save Kali')
   })
 })
