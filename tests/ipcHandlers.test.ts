@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig, type VmConfig } from '@shared/config'
 import { resumeHardware, type HibernateEnd } from '@shared/ipc'
 import type { BrowserWindow } from 'electron'
-import { registerIpc } from '../src/main/ipc'
+import { registerIpc, type Backend } from '../src/main/ipc'
 import { normalizeSettings } from '../src/main/settings'
 import { dataPaths, type DataPaths } from '../src/main/paths'
 import { Profiles } from '../src/main/profiles'
@@ -46,6 +46,7 @@ const GB = 1024 ** 3
 let root: string
 let paths: DataPaths
 let dispose: () => void
+let backend: Backend
 /** what the handlers sent to the window, as [channel, payload] */
 let sent: [string, unknown][]
 
@@ -94,7 +95,7 @@ beforeEach(() => {
   hibernate.reports.length = 0
   sent = []
   vi.spyOn(VmRunner.prototype, 'img').mockReturnValue(img as unknown as ReturnType<VmRunner['img']>)
-  const backend = registerIpc({
+  backend = registerIpc({
     paths,
     getWindow: () => ({ webContents: { send: (channel: string, payload?: unknown) => sent.push([channel, payload]) } }) as unknown as BrowserWindow,
     settingsDir: join(root, 'settings'),
@@ -317,5 +318,36 @@ describe('start handler with a save state (#287)', () => {
     await expect(invoke('start', 'Kali')).resolves.toEqual({ resumed: false })
     expect(start.mock.calls.map((c) => c[1])).toEqual([undefined, undefined])
     expect(drop).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveState while the guest is hibernating (#93)', () => {
+  it('refuses a second save until the hibernate ends, and says so to the tray', async () => {
+    addVm('Kali')
+    running('Kali')
+    const changed = vi.fn()
+    backend.onWork(changed)
+    expect(backend.isHibernating('Kali')).toBe(false)
+    await invoke('saveState', 'Kali', true)
+    expect(backend.isHibernating('Kali')).toBe(true)
+    expect(changed).toHaveBeenCalledTimes(1)
+    await expect(invoke('saveState', 'Kali', true)).rejects.toThrow("Kali is already saving. It turns off by itself when it's done.")
+    expect(hibernate.reports).toHaveLength(1)
+    // timed out: still running, so it can be tried again
+    hibernate.reports[0]({ name: 'Kali', how: 'timeout' })
+    expect(backend.isHibernating('Kali')).toBe(false)
+    expect(changed).toHaveBeenCalledTimes(2)
+    await expect(invoke('saveState', 'Kali', true)).resolves.toEqual({ method: 'hibernate' })
+  })
+
+  it('clears it when the guest is off, either way', async () => {
+    addVm('Kali')
+    running('Kali')
+    await invoke('saveState', 'Kali', true)
+    hibernate.reports[0]({ name: 'Kali', how: 'host' })
+    expect(backend.isHibernating('Kali')).toBe(false)
+    await invoke('saveState', 'Kali', true)
+    hibernate.reports[1]({ name: 'Kali', how: 'guest' })
+    expect(backend.isHibernating('Kali')).toBe(false)
   })
 })
