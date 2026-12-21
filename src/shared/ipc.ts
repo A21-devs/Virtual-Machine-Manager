@@ -127,6 +127,12 @@ export function splitFileError(text: string): { file: string | null; message: st
 
 const NO_ROOM_PREFIX = 'no-room-to-save:'
 
+/** bytes in GB the way the free space messages put them: 4.5 GB, 18 GB. The clone dialog uses it too */
+export function gbText(n: number): string {
+  const tenths = Math.round((n / 1024 ** 3) * 10) / 10
+  return `${tenths < 10 ? tenths.toFixed(1) : Math.round(tenths)} GB`
+}
+
 /**
  * The free space check before saving a running session failed. It's a guess on purpose (the app
  * can't tell how much the save really adds to the disk file), so the UI offers Save anyway.
@@ -197,6 +203,14 @@ export interface DiskInfo {
 export interface CloneInfo {
   /** why a linked clone would be refused (profiles or a save state on the disk), or null */
   linkedRefusal: string | null
+  /** about what a full clone writes: the disk plus a linked clone's base, which the copy flattens */
+  fullBytes: number
+  /** free bytes on the drive of the disks folder, less what other copies there still write. null when Windows won't say */
+  free: number | null
+  /** that drive, "C:" */
+  drive: string
+  /** the free space refusal a full clone would get right now, or null */
+  fullRefusal: string | null
 }
 
 /** Everything the renderer can call. Implemented in main/ipc.ts, exposed in preload. */

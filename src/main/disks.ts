@@ -1,11 +1,11 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { validateVmName, type PortForward, type VmConfig } from '@shared/config'
-import { errorWithFile, type PortState } from '@shared/ipc'
+import { errorWithFile, type CloneInfo, type PortState } from '@shared/ipc'
 import type { DataPaths } from './paths'
-import type { ImgSnapshot } from './qemuImg'
+import type { ImgSnapshot, QemuImg } from './qemuImg'
 import { QUICKSAVE, type VmRunner } from './vmRunner'
-import { freeBytesAt, needRoom, trackCopy, type FreeAt } from './space'
+import { freeBytesAt, needRoom, roomFor, trackCopy, type FreeAt } from './space'
 import { portState } from './ports'
 
 const GB = 1024 ** 3
@@ -200,6 +200,32 @@ function tryRemove(path: string): void {
 const snapshotWord = (snaps: ImgSnapshot[]) => (snaps.every((s) => s.name === QUICKSAVE) ? 'save state' : 'profiles')
 
 /**
+ * What the clone dialog shows before a clone (#272, #273): whether a linked clone would be
+ * refused, and how much a full clone needs against what the disks folder's drive has free. The
+ * clone checks again when it runs, these numbers can be stale by then.
+ */
+export async function cloneInfo(img: Pick<QemuImg, 'info'>, paths: DataPaths, cfg: VmConfig, freeAt: FreeAt = freeBytesAt): Promise<CloneInfo> {
+  // no disk yet: the clone itself says there's nothing to clone
+  if (!existsSync(cfg.diskPath)) return { linkedRefusal: null, fullBytes: 0, free: null, drive: '', fullRefusal: null }
+  const { size, snapshots, tip } = await fullCloneSize(img, cfg.diskPath)
+  // the full copy is written into the disks folder; a made-up name there gives that drive
+  const room = roomFor('A full clone', size, join(paths.disks, `clone-check${CLONE_SUFFIX}`), freeAt, tip)
+  return { linkedRefusal: linkedCloneRefusal(snapshots), fullBytes: size, free: room.free, drive: room.drive, fullRefusal: room.error }
+}
+
+/**
+ * About how much a full clone of this disk writes, and the tip its free space refusal ends with.
+ * The copy is flattened, so a full clone of a linked clone also holds its base's data. A linked
+ * clone refuses a disk with snapshots, so the tip only points there when it would work.
+ */
+export async function fullCloneSize(img: Pick<QemuImg, 'info'>, diskPath: string): Promise<{ size: number; snapshots: ImgSnapshot[]; tip: string | undefined }> {
+  const info = await img.info(diskPath)
+  const base = info.backingFile ? await img.info(resolve(dirname(diskPath), info.backingFile)).then((b) => b.actualBytes, () => 0) : 0
+  const tip = info.snapshots.length > 0 ? undefined : 'Free up some space, or make a linked clone, which takes almost none.'
+  return { size: info.actualBytes + base, snapshots: info.snapshots, tip }
+}
+
+/**
  * Why a linked clone of a disk with these snapshots is refused, or null when it can be made. The
  * clone dialog shows the same text before Clone is clicked (#272).
  */
@@ -326,15 +352,11 @@ export async function cloneVm(
     // written under a name no VM can use, so a copy the app is killed in the middle of is
     // recognisable as ours and cleaned up at the next start instead of looking like a real disk
     const part = `${target}${CLONE_SUFFIX}`
-    // the copy is flattened, so a full clone of a linked clone also holds its base's data
-    const info = await img.info(cfg.diskPath)
-    const base = info.backingFile ? await img.info(resolve(dirname(cfg.diskPath), info.backingFile)).then((b) => b.actualBytes, () => 0) : 0
-    // a linked clone refuses a disk with snapshots and points back here, so only offer it when it works
-    const tip = info.snapshots.length > 0 ? undefined : 'Free up some space, or make a linked clone, which takes almost none.'
-    needRoom('A full clone', info.actualBytes + base, part, freeAt, tip)
+    const { size, tip } = await fullCloneSize(img, cfg.diskPath)
+    needRoom('A full clone', size, part, freeAt, tip)
     try {
       // convert overwrites a leftover from a clone that was cut off
-      await trackCopy(part, info.actualBytes + base, () => img.convert(cfg.diskPath, part))
+      await trackCopy(part, size, () => img.convert(cfg.diskPath, part))
       renameSync(part, target)
     } catch (e) {
       tryRemove(part) // don't leave a half-written disk that blocks the next try

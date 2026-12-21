@@ -1,7 +1,7 @@
 ﻿// Fake backend so the UI can run in a normal browser (npm run dev:web).
 // Handy for working on layout without booting real VMs.
 import { defaultConfig, type VmConfig } from '@shared/config'
-import { errorWithFile, noRoomError, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
+import { errorWithFile, gbText, noRoomError, type AppSettings, type Profile, type VmmApi, type VmRuntimeState, type VmUsage, type VmWork } from '@shared/ipc'
 
 // a gray "desktop" so the preview and profile thumbnails have something to show
 function fakeScreen(label: string): string {
@@ -77,6 +77,15 @@ export function installMockApi(): void {
   const mockLinkedRefusal = "A linked clone freezes the current disk as a shared base, and this VM's profiles would be stuck inside it. Delete them first, or make a full clone."
   // ?full makes the free space check refuse every save of a running VM, until Save anyway
   const driveFull = new URLSearchParams(location.search).has('full')
+  // what diskInfo reports as the file's size, which a full clone copies
+  const mockFullCloneBytes = (name: string) => Math.round((vms.find((v) => v.name === name)?.diskSizeGB ?? 64) * 1024 ** 3 * 0.31)
+  // like spaceError in main/space.ts, with its 512 MB headroom
+  const mockFullRefusal = (name: string, free: number) => {
+    const need = mockFullCloneBytes(name) + 512 * 1024 ** 2
+    if (free >= need) return null
+    const tip = profiles[name]?.length ? 'Free up some space and try again.' : 'Free up some space, or make a linked clone, which takes almost none.'
+    return `A full clone needs about ${gbText(need)} free on C:, there's ${gbText(free)}. ${tip}`
+  }
   const noRoom = (name: string) => {
     const ram = (vms.find((v) => v.name === name)?.ramMB ?? 4096) / 1024
     return noRoomError(
@@ -227,6 +236,10 @@ export function installMockApi(): void {
         const n = newName.trim()
         if (vms.some((v) => v.name.toLowerCase() === n.toLowerCase())) throw new Error(`A VM called "${n}" already exists`)
         if (linked && profiles[name]?.length) throw new Error(mockLinkedRefusal)
+        if (!linked && driveFull) {
+          const refused = mockFullRefusal(name, 1.2 * 1024 ** 3)
+          if (refused) throw new Error(refused)
+        }
         if (linked && cloneFails) {
           // like cloneVm when qemu-img fails and the source's disk can't be renamed back
           const base = `${disks}\\${name}.base-mock.qcow2`
@@ -243,7 +256,12 @@ export function installMockApi(): void {
         if (hibernated.has(name)) hibernated.add(n)
         return copy
       }),
-    cloneInfo: async (name) => ({ linkedRefusal: profiles[name]?.length ? mockLinkedRefusal : null }),
+    cloneInfo: async (name) => {
+      const fullBytes = mockFullCloneBytes(name)
+      // ?full leaves 1.2 GB on C:, like the save check
+      const free = driveFull ? 1.2 * 1024 ** 3 : 40 * 1024 ** 3
+      return { linkedRefusal: profiles[name]?.length ? mockLinkedRefusal : null, fullBytes, free, drive: 'C:', fullRefusal: mockFullRefusal(name, free) }
+    },
     diskInfo: async (name) => {
       const v = vms.find((x) => x.name === name)
       const size = (v?.diskSizeGB ?? 64) * 1024 ** 3

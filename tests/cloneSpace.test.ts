@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { defaultConfig } from '@shared/config'
-import { cloneVm } from '../src/main/disks'
+import { cloneInfo, cloneVm } from '../src/main/disks'
 import { spaceError } from '../src/main/space'
 import { dataPaths } from '../src/main/paths'
 import type { VmRunner } from '../src/main/vmRunner'
@@ -86,5 +86,52 @@ describe('full clone free space check', () => {
 
   it('names the action in the message', () => {
     expect(spaceError('A full clone', 4 * GB, 1 * GB, 'C:', 'Tip.')).toBe("A full clone needs about 4.5 GB free on C:, there's 1.0 GB. Tip.")
+  })
+})
+
+describe('cloneInfo (#273)', () => {
+  const paths = dataPaths(root)
+  const img = (sizes: Parameters<typeof fakeRunner>[0]) => fakeRunner(sizes).runner.img()
+
+  it("gives a full clone's size and the drive's free space, with no refusal when it fits", async () => {
+    const src = defaultConfig('Roomy', paths.disks)
+    writeFileSync(src.diskPath, 'disk')
+    const info = await cloneInfo(img({ 'Roomy.qcow2': { actual: 18 * GB } }), paths, src, () => 40 * GB)
+    expect(info).toEqual({ linkedRefusal: null, fullBytes: 18 * GB, free: 40 * GB, drive: expect.stringMatching(/^[A-Z]:$|^\\\\/), fullRefusal: null })
+  })
+
+  it('gives the refusal the clone would get, and counts a base', async () => {
+    const src = defaultConfig('Tight', paths.disks)
+    writeFileSync(src.diskPath, 'overlay')
+    const sizes = { 'Tight.qcow2': { actual: 1 * GB, backing: 'Kali.base-y.qcow2' }, 'Kali.base-y.qcow2': { actual: 20 * GB } }
+    const info = await cloneInfo(img(sizes), paths, src, () => 15 * GB)
+    expect(info.fullBytes).toBe(21 * GB)
+    expect(info.fullRefusal).toMatch(/A full clone needs about 22 GB free on .*, there's 15 GB\. .*linked clone/)
+    // the same text cloneVm throws
+    const err = await cloneVm(fakeRunner(sizes).runner, paths, src, 'Tight copy', false, [src], (c) => c, () => 15 * GB).catch((e: Error) => e.message)
+    expect(err).toBe(info.fullRefusal)
+  })
+
+  it('has both refusals for a VM with profiles on a full drive', async () => {
+    const src = defaultConfig('Both', paths.disks)
+    writeFileSync(src.diskPath, 'disk')
+    const info = await cloneInfo(img({ 'Both.qcow2': { actual: 30 * GB, snapshots: ['p1'] } }), paths, src, () => 10 * GB)
+    expect(info.linkedRefusal).toMatch(/profiles would be stuck/)
+    expect(info.fullRefusal).toMatch(/needs about 31 GB free/)
+    expect(info.fullRefusal).not.toMatch(/linked/)
+  })
+
+  it("doesn't refuse when Windows won't say how much is free", async () => {
+    const src = defaultConfig('Unknown', paths.disks)
+    writeFileSync(src.diskPath, 'disk')
+    const info = await cloneInfo(img({ 'Unknown.qcow2': { actual: 30 * GB } }), paths, src, () => null)
+    expect(info.free).toBeNull()
+    expect(info.fullRefusal).toBeNull()
+  })
+
+  it('says nothing for a VM without a disk yet', async () => {
+    const src = defaultConfig('Fresh', paths.disks)
+    const info = await cloneInfo(img({}), paths, src, () => 10 * GB)
+    expect(info).toEqual({ linkedRefusal: null, fullBytes: 0, free: null, drive: '', fullRefusal: null })
   })
 })

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CloneDialog from '@renderer/components/CloneDialog'
+import type { CloneInfo } from '@shared/ipc'
 import { installVmm } from './vmm'
 
 const radio = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement
@@ -46,7 +47,7 @@ describe('CloneDialog for a VM with profiles (#272)', () => {
   })
 
   it("doesn't clone before it knows whether Linked is allowed", async () => {
-    let answer: (v: { linkedRefusal: string | null }) => void = () => undefined
+    let answer: (v: CloneInfo) => void = () => undefined
     installVmm({ cloneInfo: () => new Promise((r) => (answer = r)) })
     const onClone = vi.fn(async () => undefined)
     render(<CloneDialog source="Kali" taken={['Kali']} onClone={onClone} onClose={vi.fn()} />)
@@ -54,7 +55,7 @@ describe('CloneDialog for a VM with profiles (#272)', () => {
     expect(clone.disabled).toBe(true)
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
     expect(onClone).not.toHaveBeenCalled()
-    await act(async () => answer({ linkedRefusal: 'refused' }))
+    await act(async () => answer({ linkedRefusal: 'refused', fullBytes: 0, free: null, drive: '', fullRefusal: null }))
     expect(clone.disabled).toBe(false)
   })
 
@@ -65,5 +66,36 @@ describe('CloneDialog for a VM with profiles (#272)', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement).disabled).toBe(false))
     expect(radio(/^Linked clone/).checked).toBe(true)
     expect(radio(/^Linked clone/).disabled).toBe(false)
+  })
+})
+
+describe('CloneDialog full clone space (#273)', () => {
+  const GB = 1024 ** 3
+  const info = (over: Partial<CloneInfo>): CloneInfo => ({ linkedRefusal: null, fullBytes: 18 * GB, free: 40 * GB, drive: 'C:', fullRefusal: null, ...over })
+
+  it('says how big a full clone is and what the drive has free', async () => {
+    installVmm({ cloneInfo: async () => info({}) })
+    render(<CloneDialog source="Parrot Home" taken={['Parrot Home']} onClone={vi.fn()} onClose={vi.fn()} />)
+    expect(await screen.findByText('About 18 GB, 40 GB free on C:.')).toBeTruthy()
+    expect(radio(/^Full clone/).getAttribute('aria-describedby')).toBe('clone-full-space')
+  })
+
+  it("shows the refusal when it won't fit", async () => {
+    const refusal = "A full clone needs about 19 GB free on C:, there's 4.5 GB. Free up some space, or make a linked clone, which takes almost none."
+    installVmm({ cloneInfo: async () => info({ free: 4.5 * GB, fullRefusal: refusal }) })
+    render(<CloneDialog source="Parrot Home" taken={['Parrot Home']} onClone={vi.fn()} onClose={vi.fn()} />)
+    const el = await screen.findByText(refusal)
+    expect(el.className).toMatch(/prop-error/)
+  })
+
+  it('leaves out the free space when Windows won\'t say, and everything for a VM without a disk', async () => {
+    installVmm({ cloneInfo: async () => info({ free: null, drive: 'C:' }) })
+    const { unmount } = render(<CloneDialog source="Parrot Home" taken={['Parrot Home']} onClone={vi.fn()} onClose={vi.fn()} />)
+    expect(await screen.findByText('About 18 GB.')).toBeTruthy()
+    unmount()
+    installVmm({ cloneInfo: async () => info({ fullBytes: 0, free: null, drive: '' }) })
+    render(<CloneDialog source="Parrot Home" taken={['Parrot Home']} onClone={vi.fn()} onClose={vi.fn()} />)
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByText(/^About/)).toBeNull()
   })
 })
