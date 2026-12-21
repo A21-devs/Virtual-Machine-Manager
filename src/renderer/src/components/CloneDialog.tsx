@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import { validateVmName } from '@shared/config'
 import { gbText, splitFileError, type CloneInfo } from '@shared/ipc'
@@ -38,24 +38,41 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
   // a disk the failed clone couldn't move back, offered as Show in folder
   const [failedFile, setFailedFile] = useState<string | null>(null)
   const [folderError, setFolderError] = useState<string | null>(null)
-  useEffect(() => {
-    let live = true
+  // only the newest cloneInfo answer is used, and none after the dialog closed
+  const asked = useRef(0)
+  const ask = useCallback(() => {
+    const n = ++asked.current
     window.vmm
       .cloneInfo(source)
       .then((info) => {
-        if (!live) return
+        if (n !== asked.current) return
         setLinkedRefusal(info.linkedRefusal)
         setSpace(info)
-        // don't open on a choice the clone will refuse (#272)
+        // don't sit on a choice the clone will refuse (#272)
         if (info.linkedRefusal) setLinked(false)
       })
-      // can't tell: offer both, the clone itself still checks
+      // can't tell: keep what's shown, the clone itself still checks
       .catch(() => undefined)
-      .finally(() => live && setChecked(true))
-    return () => {
-      live = false
-    }
+      // Clone waits for the newest answer, not the first one to come back: a dropped first
+      // answer says nothing about Linked
+      .finally(() => n === asked.current && setChecked(true))
   }, [source])
+
+  useEffect(() => {
+    ask()
+    return () => {
+      asked.current++
+    }
+  }, [ask])
+
+  // The space line is only a hint, but it shouldn't contradict what just happened: ask again
+  // after a failed clone, and when the window gets focus back, which is where the user went to
+  // free up space (#289). One qemu-img info and a statfs, cheap enough.
+  useEffect(() => {
+    if (busy) return
+    window.addEventListener('focus', ask)
+    return () => window.removeEventListener('focus', ask)
+  }, [ask, busy])
 
   const error = validateVmName(name) ?? (taken.some((t) => t.toLowerCase() === name.trim().toLowerCase()) ? 'A VM with this name already exists' : null)
 
@@ -71,6 +88,7 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
       const { file, message } = splitFileError(errText(e))
       setFailed(message)
       setFailedFile(file)
+      ask()
     } finally {
       setBusy(false)
     }

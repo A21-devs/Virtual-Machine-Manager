@@ -99,3 +99,83 @@ describe('CloneDialog full clone space (#273)', () => {
     expect(screen.queryByText(/^About/)).toBeNull()
   })
 })
+
+describe('CloneDialog refreshes the full clone numbers (#289)', () => {
+  const GB = 1024 ** 3
+  const refusal = "A full clone needs about 19 GB free on C:, there's 4.5 GB. Free up some space, or make a linked clone, which takes almost none."
+  const tight: CloneInfo = { linkedRefusal: 'refused', fullBytes: 18 * GB, free: 4.5 * GB, drive: 'C:', fullRefusal: refusal }
+  const roomy: CloneInfo = { ...tight, free: 40 * GB, fullRefusal: null }
+
+  it('asks again after a clone fails, so the line matches the error', async () => {
+    let now = tight
+    const vmm = installVmm({ cloneInfo: async () => now })
+    const info = vi.spyOn(vmm, 'cloneInfo')
+    // the user freed space between opening the dialog and the clone failing for another reason
+    const onClone = vi.fn(async () => {
+      now = roomy
+      throw new Error('qemu-img: Could not open the disk')
+    })
+    render(<CloneDialog source="Kali" taken={['Kali']} onClone={onClone} onClose={vi.fn()} />)
+    expect(await screen.findByText(refusal)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Clone' }))
+    expect(await screen.findByText('About 18 GB, 40 GB free on C:.')).toBeTruthy()
+    expect(screen.queryByText(refusal)).toBeNull()
+    expect(screen.getByRole('alert').textContent).toMatch(/Could not open the disk/)
+    expect(info).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks again when the window gets focus back', async () => {
+    let now = tight
+    installVmm({ cloneInfo: async () => now })
+    render(<CloneDialog source="Kali" taken={['Kali']} onClone={vi.fn()} onClose={vi.fn()} />)
+    expect(await screen.findByText(refusal)).toBeTruthy()
+    now = roomy
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(await screen.findByText('About 18 GB, 40 GB free on C:.')).toBeTruthy()
+  })
+
+  it("doesn't ask while a clone is running, and uses only the newest answer", async () => {
+    const answers: ((v: CloneInfo) => void)[] = []
+    const vmm = installVmm({ cloneInfo: () => new Promise((r) => answers.push(r)) })
+    const info = vi.spyOn(vmm, 'cloneInfo')
+    let finish: () => void = () => undefined
+    const onClone = vi.fn(() => new Promise<void>((r) => (finish = r)))
+    render(<CloneDialog source="Kali" taken={['Kali']} onClone={onClone} onClose={vi.fn()} />)
+    // a focus before the first answer: the late first answer must not win over the second
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(info).toHaveBeenCalledTimes(2)
+    await act(async () => answers[1](roomy))
+    await act(async () => answers[0](tight))
+    expect(screen.getByText('About 18 GB, 40 GB free on C:.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Clone' }))
+    expect(onClone).toHaveBeenCalled()
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(info).toHaveBeenCalledTimes(2)
+    await act(async () => finish())
+  })
+
+  it('keeps Clone disabled until the newest answer is in, not a dropped first one', async () => {
+    const answers: ((v: CloneInfo) => void)[] = []
+    installVmm({ cloneInfo: () => new Promise((r) => answers.push(r)) })
+    const onClone = vi.fn(async () => undefined)
+    render(<CloneDialog source="Kali" taken={['Kali']} onClone={onClone} onClose={vi.fn()} />)
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    const clone = screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement
+    await act(async () => answers[0](tight))
+    // the first answer was dropped, so whether Linked is allowed is still unknown
+    expect(clone.disabled).toBe(true)
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    expect(onClone).not.toHaveBeenCalled()
+    await act(async () => answers[1](tight))
+    expect(clone.disabled).toBe(false)
+    expect(radio(/^Full clone/).checked).toBe(true)
+  })
+})
