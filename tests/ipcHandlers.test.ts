@@ -3,12 +3,14 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig, type VmConfig } from '@shared/config'
+import { resumeHardware, type HibernateEnd } from '@shared/ipc'
+import type { BrowserWindow } from 'electron'
 import { registerIpc } from '../src/main/ipc'
 import { normalizeSettings } from '../src/main/settings'
 import { dataPaths, type DataPaths } from '../src/main/paths'
 import { Profiles } from '../src/main/profiles'
 import { saveConfig } from '../src/main/store'
-import { VmRunner } from '../src/main/vmRunner'
+import { QUICKSAVE, VmRunner } from '../src/main/vmRunner'
 
 /**
  * A harness for the handlers in src/main/ipc.ts (#270). Electron's ipcMain is replaced by a map
@@ -24,10 +26,28 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: (e: unknown, ...args: unknown[]) => unknown) => electron.handlers.set(channel, fn) }
 }))
 
+/**
+ * Save state on WHPX asks the guest agent to hibernate, then watchHibernate reports how it ended.
+ * Both are replaced: the agent always accepts, and the report callback is kept so a test can
+ * end the hibernate by hand (#287).
+ */
+const hibernate = vi.hoisted(() => ({ reports: [] as ((end: HibernateEnd) => void)[] }))
+vi.mock('../src/main/agent', () => ({ agentHibernate: async () => undefined }))
+vi.mock('../src/main/saveWatch', () => ({
+  watchHibernate: (_runner: unknown, _name: string, report: (end: HibernateEnd) => void) => {
+    hibernate.reports.push(report)
+    // never settles: the handler's own .finally(release) doesn't run here, the report callback
+    // releases the save's space reservation, which is the path these tests are about
+    return new Promise<void>(() => undefined)
+  }
+}))
+
 const GB = 1024 ** 3
 let root: string
 let paths: DataPaths
 let dispose: () => void
+/** what the handlers sent to the window, as [channel, payload] */
+let sent: [string, unknown][]
 
 /** what ipcRenderer.invoke(channel, ...args) would get, errors as rejections */
 async function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
@@ -71,10 +91,12 @@ beforeEach(() => {
   paths = dataPaths(join(root, 'data'))
   electron.handlers.clear()
   heldCopies.clear()
+  hibernate.reports.length = 0
+  sent = []
   vi.spyOn(VmRunner.prototype, 'img').mockReturnValue(img as unknown as ReturnType<VmRunner['img']>)
   const backend = registerIpc({
     paths,
-    getWindow: () => null,
+    getWindow: () => ({ webContents: { send: (channel: string, payload?: unknown) => sent.push([channel, payload]) } }) as unknown as BrowserWindow,
     settingsDir: join(root, 'settings'),
     getSettings: () => normalizeSettings({}),
     setSettings: () => undefined,
@@ -191,5 +213,109 @@ describe('disk work', () => {
     expect(kaliDone).toBe(false)
     finish()
     await first
+  })
+})
+
+/** makes the runner say `name` is running on WHPX, without starting anything */
+function running(name: string): void {
+  vi.spyOn(VmRunner.prototype, 'accelOf').mockImplementation((n) => (n === name ? 'whpx' : null))
+  vi.spyOn(VmRunner.prototype, 'agentPortOf').mockReturnValue(5555)
+}
+
+describe('saveState handler, hibernate end (#287)', () => {
+  it('marks the VM hibernated with its hardware and sends the end on a guest power off', async () => {
+    const cfg = addVm('Kali')
+    running('Kali')
+    const expected = vi.spyOn(VmRunner.prototype, 'markExpectedExit')
+    await expect(invoke('saveState', 'Kali', true)).resolves.toEqual({ method: 'hibernate' })
+    expect(expected).toHaveBeenCalledWith('Kali')
+    expect(hibernate.reports).toHaveLength(1)
+    expect(markers().hibernatedInfo('Kali')).toBeNull()
+    // the renderer asks `hibernated` as soon as it hears the end, so the marker has to be there first
+    let markedWhenSent: boolean | null = null
+    const record = sent.push.bind(sent)
+    sent.push = (...items) => {
+      if (items[0][0] === 'vm:hibernate-end' && markedWhenSent === null) markedWhenSent = markers().hibernatedInfo('Kali') !== null
+      return record(...items)
+    }
+    hibernate.reports[0]({ name: 'Kali', how: 'guest' })
+    expect(markedWhenSent).toBe(true)
+    const info = markers().hibernatedInfo('Kali')
+    expect(info).not.toBeNull()
+    expect(info?.hardware).toEqual(resumeHardware(cfg))
+    expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'guest' }])
+  })
+
+  it('marks it on a late power off too, and not when it was turned off from outside', async () => {
+    addVm('Kali')
+    addVm('Parrot')
+    running('Kali')
+    await invoke('saveState', 'Kali', true)
+    hibernate.reports[0]({ name: 'Kali', how: 'host' })
+    expect(markers().hibernatedInfo('Kali')).toBeNull()
+    expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'host' }])
+    running('Parrot')
+    await invoke('saveState', 'Parrot', true)
+    hibernate.reports[1]({ name: 'Parrot', how: 'late' })
+    expect(markers().hibernatedInfo('Parrot')).not.toBeNull()
+  })
+
+  it('still sends the end, and only logs, when the config is gone before the guest is done', async () => {
+    const cfg = addVm('Kali')
+    running('Kali')
+    await invoke('saveState', 'Kali', true)
+    rmSync(join(paths.vms, `${cfg.name}.json`))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(() => hibernate.reports[0]({ name: 'Kali', how: 'guest' })).not.toThrow()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^Kali hibernated, but it couldn't be marked as hibernated/))
+    expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'guest' }])
+  })
+
+  it('makes a crash news again after a timeout, and leaves the VM unmarked', async () => {
+    addVm('Kali')
+    running('Kali')
+    const expected = vi.spyOn(VmRunner.prototype, 'markExpectedExit')
+    await invoke('saveState', 'Kali', true)
+    hibernate.reports[0]({ name: 'Kali', how: 'timeout' })
+    expect(expected).toHaveBeenLastCalledWith('Kali', false)
+    expect(markers().hibernatedInfo('Kali')).toBeNull()
+    expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'timeout' }])
+  })
+})
+
+describe('start handler with a save state (#287)', () => {
+  it('loads QUICKSAVE and drops it once, right after', async () => {
+    addVm('Kali')
+    vi.spyOn(VmRunner.prototype, 'hasSaveState').mockResolvedValue(true)
+    const start = vi.spyOn(VmRunner.prototype, 'start').mockResolvedValue()
+    const drop = vi.spyOn(VmRunner.prototype, 'deleteSnapshotLive').mockResolvedValue()
+    await expect(invoke('start', 'Kali', { resume: true })).resolves.toEqual({ resumed: true })
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start.mock.calls[0][1]).toEqual({ loadState: QUICKSAVE })
+    expect(drop).toHaveBeenCalledTimes(1)
+    expect(drop).toHaveBeenCalledWith('Kali', QUICKSAVE)
+    expect(drop.mock.invocationCallOrder[0]).toBeGreaterThan(start.mock.invocationCallOrder[0])
+  })
+
+  it("says so when the used save state can't be dropped, the VM still counts as resumed", async () => {
+    addVm('Kali')
+    vi.spyOn(VmRunner.prototype, 'hasSaveState').mockResolvedValue(true)
+    vi.spyOn(VmRunner.prototype, 'start').mockResolvedValue()
+    vi.spyOn(VmRunner.prototype, 'deleteSnapshotLive').mockRejectedValue(new Error('Snapshot is in use'))
+    const result = await invoke<{ resumed: boolean; warning?: string }>('start', 'Kali', { resume: true })
+    expect(result.resumed).toBe(true)
+    expect(result.warning).toMatch(/could not be removed after loading it \(Snapshot is in use\)/)
+  })
+
+  it('boots normally without resume, or when there is no save state', async () => {
+    addVm('Kali')
+    const has = vi.spyOn(VmRunner.prototype, 'hasSaveState').mockResolvedValue(false)
+    const start = vi.spyOn(VmRunner.prototype, 'start').mockResolvedValue()
+    const drop = vi.spyOn(VmRunner.prototype, 'deleteSnapshotLive').mockResolvedValue()
+    await expect(invoke('start', 'Kali', { resume: true })).resolves.toEqual({ resumed: false })
+    has.mockResolvedValue(true)
+    await expect(invoke('start', 'Kali')).resolves.toEqual({ resumed: false })
+    expect(start.mock.calls.map((c) => c[1])).toEqual([undefined, undefined])
+    expect(drop).not.toHaveBeenCalled()
   })
 })
