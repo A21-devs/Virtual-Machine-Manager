@@ -347,11 +347,15 @@ export function registerIpc(ctx: IpcContext): Backend {
     // right after the check (Save anyway writes just as much), so a compact or clone started on
     // another VM meanwhile leaves room for this save. Released once the guest is off
     const release = reserveSave(cfg)
+    // marked before the first await: the tray has no busy button like the toolbar, so a second
+    // click while the guest agent is still answering must be refused too
+    setHibernating(name, true)
     if (accel === 'tcg') {
       try {
         await runner.saveAndQuit(name)
       } finally {
         release()
+        setHibernating(name, false)
       }
       return { method: 'savevm' }
     }
@@ -361,11 +365,11 @@ export function registerIpc(ctx: IpcContext): Backend {
       await agentHibernate(runner.agentPortOf(name))
     } catch (e) {
       release()
+      setHibernating(name, false)
       // most likely qemu-guest-agent isn't installed yet, the UI offers the one-time setup
       return { method: 'needs-setup', reason: e instanceof Error ? e.message : String(e) }
     }
     runner.markExpectedExit(name)
-    setHibernating(name, true)
     const watch = (hibernateWatches.get(name) ?? 0) + 1
     hibernateWatches.set(name, watch)
     // the renderer shows it as saving until it hears how it ended. A Force off before the guest

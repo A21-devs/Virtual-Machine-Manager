@@ -32,7 +32,8 @@ vi.mock('electron', () => ({
  * end the hibernate by hand (#287).
  */
 const hibernate = vi.hoisted(() => ({ reports: [] as ((end: HibernateEnd) => void)[] }))
-vi.mock('../src/main/agent', () => ({ agentHibernate: async () => undefined }))
+const agent = vi.hoisted(() => ({ hibernate: async (_port: number): Promise<void> => undefined }))
+vi.mock('../src/main/agent', () => ({ agentHibernate: (port: number) => agent.hibernate(port) }))
 vi.mock('../src/main/saveWatch', () => ({
   watchHibernate: (_runner: unknown, _name: string, report: (end: HibernateEnd) => void) => {
     hibernate.reports.push(report)
@@ -93,6 +94,7 @@ beforeEach(() => {
   electron.handlers.clear()
   heldCopies.clear()
   hibernate.reports.length = 0
+  agent.hibernate = async () => undefined
   sent = []
   vi.spyOn(VmRunner.prototype, 'img').mockReturnValue(img as unknown as ReturnType<VmRunner['img']>)
   backend = registerIpc({
@@ -348,6 +350,44 @@ describe('saveState while the guest is hibernating (#93)', () => {
     expect(backend.isHibernating('Kali')).toBe(false)
     await invoke('saveState', 'Kali', true)
     hibernate.reports[1]({ name: 'Kali', how: 'guest' })
+    expect(backend.isHibernating('Kali')).toBe(false)
+  })
+  it('refuses a second save while the guest agent is still answering the first', async () => {
+    addVm('Kali')
+    running('Kali')
+    let answer: () => void = () => undefined
+    agent.hibernate = () => new Promise<void>((r) => (answer = r))
+    const first = invoke('saveState', 'Kali', true)
+    // the guest hasn't accepted yet, but the tray already greys out Save state
+    await vi.waitFor(() => expect(backend.isHibernating('Kali')).toBe(true))
+    await expect(invoke('saveState', 'Kali', true)).rejects.toThrow(/Kali is already saving/)
+    answer()
+    await expect(first).resolves.toEqual({ method: 'hibernate' })
+    expect(hibernate.reports).toHaveLength(1)
+  })
+
+  it('clears it when the guest agent refuses, so the setup can be done and saved again', async () => {
+    addVm('Kali')
+    running('Kali')
+    agent.hibernate = async () => {
+      throw new Error('connect ECONNREFUSED')
+    }
+    await expect(invoke('saveState', 'Kali', true)).resolves.toMatchObject({ method: 'needs-setup' })
+    expect(backend.isHibernating('Kali')).toBe(false)
+  })
+
+  it('marks a TCG savevm while it runs and clears it after, also when it fails', async () => {
+    addVm('Kali')
+    vi.spyOn(VmRunner.prototype, 'accelOf').mockReturnValue('tcg')
+    let seen: boolean | null = null
+    const save = vi.spyOn(VmRunner.prototype, 'saveAndQuit').mockImplementation(async () => {
+      seen = backend.isHibernating('Kali')
+    })
+    await expect(invoke('saveState', 'Kali', true)).resolves.toEqual({ method: 'savevm' })
+    expect(seen).toBe(true)
+    expect(backend.isHibernating('Kali')).toBe(false)
+    save.mockRejectedValue(new Error('savevm failed'))
+    await expect(invoke('saveState', 'Kali', true)).rejects.toThrow('savevm failed')
     expect(backend.isHibernating('Kali')).toBe(false)
   })
 })
