@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { validateVmName, type VmConfig } from '@shared/config'
-import type { DiskInfo, HostInfo, VmStatus, VmUsage, VmWork } from '@shared/ipc'
+import type { DiskInfo, HibernatedInfo, HostInfo, VmStatus, VmUsage, VmWork } from '@shared/ipc'
 import { extraArgsError } from '@shared/qemuArgs'
 import OsMark from './OsMark'
 import Hardware from './Hardware'
@@ -10,7 +10,7 @@ import { forwardError, type OtherVm } from './PortForwards'
 import Profiles from './Profiles'
 import Sparkline from './Sparkline'
 import type { PushToast } from './Toasts'
-import { andList, errText, fileName, gb, hardDiskText, isoState, resumeRisks, statusLabel, workLabel, type DiskRead } from '../util'
+import { andList, errText, fileName, gb, hardDiskText, isoState, resumeRisks, statusLabel, when, workLabel, type DiskRead } from '../util'
 
 interface Props {
   vm: VmConfig
@@ -74,18 +74,19 @@ export default function VmDetail(props: Props) {
   const read = diskRead?.name === vm.name ? diskRead : null
   // put away with a Save state that hibernated the guest (#97). Read again on every power change:
   // the marker is set when the guest powers off and cleared once it runs again
-  const [hibernated, setHibernated] = useState<{ name: string; is: boolean } | null>(null)
+  const [hibernated, setHibernated] = useState<{ name: string; info: HibernatedInfo | null } | null>(null)
   useEffect(() => {
     let live = true
     window.vmm.hibernated(vm.name).then(
-      (is) => live && setHibernated({ name: vm.name, is }),
-      () => live && setHibernated({ name: vm.name, is: false })
+      (info) => live && setHibernated({ name: vm.name, info }),
+      () => live && setHibernated({ name: vm.name, info: null })
     )
     return () => {
       live = false
     }
   }, [vm.name, status])
-  const isHibernated = hibernated?.name === vm.name && hibernated.is
+  const hibernatedInfo = hibernated?.name === vm.name ? hibernated.info : null
+  const isHibernated = hibernatedInfo !== null
   // hardware edits that can keep the saved session from resuming (#30)
   const risks = isHibernated ? resumeRisks(vm, form) : []
   const resumeWarning = risks.length
@@ -161,7 +162,7 @@ export default function VmDetail(props: Props) {
       </nav>
 
       <div className="tab-body">
-        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} disk={read ? (read.info ?? 'unreadable') : 'reading'} hibernated={isHibernated} />}
+        {tab === 'summary' && <Summary vm={vm} status={status} host={host} usage={props.usage} diskHold={props.diskHold} disk={read ? (read.info ?? 'unreadable') : 'reading'} hibernated={hibernatedInfo} />}
         {tab === 'hardware' && (
           <Hardware
             form={form}
@@ -213,7 +214,7 @@ function Summary({
   diskHold: string | null
   disk: DiskRead
   /** off with a hibernated session on its disk, see window.vmm.hibernated */
-  hibernated: boolean
+  hibernated: HibernatedInfo | null
 }) {
   const [hasSave, setHasSave] = useState(false)
   const [discarding, setDiscarding] = useState(false)
@@ -282,7 +283,11 @@ function Summary({
     ])
   }
   // only while off: once it runs the marker is cleared, but the status can change first
-  if (hibernated && status === 'off') rows.splice(1, 0, ['Saved session', 'The guest hibernated. Power on resumes what was open'])
+  // when matters most on a clone, which gets its source's session however old it is (#271)
+  if (hibernated && status === 'off') {
+    const since = hibernated.at !== null ? ` on ${when(hibernated.at)}` : ''
+    rows.splice(1, 0, ['Saved session', `The guest hibernated${since}. Power on resumes what was open`])
+  }
   // first, it's the one thing about this VM that needs doing before anything else
   if (diskHold) rows.unshift(['Power on', <span className="warn-text">Not possible until its disk is back in place. {diskHold}</span>])
   return (

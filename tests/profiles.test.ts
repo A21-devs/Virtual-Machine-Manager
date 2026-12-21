@@ -92,6 +92,44 @@ describe('the hibernated marker', () => {
   })
 })
 
+describe('hibernatedInfo (#271)', () => {
+  it('gives when the guest hibernated, or null without a marker', () => {
+    const { profiles } = setup()
+    expect(profiles.hibernatedInfo('a')).toBeNull()
+    const before = Date.now()
+    profiles.markHibernated('a')
+    const at = profiles.hibernatedInfo('a')?.at
+    expect(at).toBeGreaterThanOrEqual(before)
+    expect(at).toBeLessThanOrEqual(Date.now())
+    profiles.clearHibernated('a')
+    expect(profiles.hibernatedInfo('a')).toBeNull()
+  })
+
+  it("still says hibernated when the marker can't be read, just not since when", () => {
+    const { paths, profiles } = setup()
+    mkdirSync(join(paths.profiles, 'a'), { recursive: true })
+    writeFileSync(join(paths.profiles, 'a', 'hibernated.json'), '{"at":')
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: null })
+    writeFileSync(join(paths.profiles, 'a', 'hibernated.json'), '{"at":"yesterday"}')
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: null })
+  })
+
+  it("doesn't drop the marker when reading it fails for another reason than a missing file", () => {
+    const { paths, profiles } = setup()
+    // a folder where the file should be: it exists, but reading it fails with EISDIR
+    mkdirSync(join(paths.profiles, 'a', 'hibernated.json'), { recursive: true })
+    expect(profiles.isHibernated('a')).toBe(true)
+    expect(profiles.hibernatedInfo('a')).toEqual({ at: null })
+  })
+
+  it("gives a clone its source's time", () => {
+    const { profiles } = setup()
+    profiles.markHibernated('a')
+    profiles.copyHibernated('a', 'a copy')
+    expect(profiles.hibernatedInfo('a copy')).toEqual(profiles.hibernatedInfo('a'))
+  })
+})
+
 describe('the hibernated marker on a clone', () => {
   it('is copied with the time the source hibernated', () => {
     const { paths, profiles } = setup()

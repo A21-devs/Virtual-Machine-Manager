@@ -27,7 +27,8 @@ export function installMockApi(): void {
   const later = (ms: number, fn: () => void) => setTimeout(fn, ms)
   const saved = new Set<string>(['Parrot Home'])
   // VMs put away with a hibernate save, like the marker the real backend keeps. Windows 11 starts that way
-  const hibernated = new Set<string>(['Windows 11'])
+  // by when the guest hibernated
+  const hibernated = new Map<string, number>([['Windows 11', Date.now() - 3 * 86_400_000]])
   const day = 86_400_000
   const profiles: Record<string, Profile[]> = {
     Kali: [
@@ -149,13 +150,13 @@ export function installMockApi(): void {
       if (driveFull && !anyway) throw noRoom(name)
       // the mock pretends to be WHPX: the guest hibernates and powers off by itself
       later(1500, () => {
-        hibernated.add(name)
+        hibernated.set(name, Date.now())
         emit({ name, status: 'off', pid: null, startedAt: null })
       })
       return { method: 'hibernate' }
     },
     hasSaveState: async (name) => saved.has(name),
-    hibernated: async (name) => hibernated.has(name),
+    hibernated: async (name) => (hibernated.has(name) ? { at: hibernated.get(name) ?? null } : null),
     discardSaveState: async (name) => void saved.delete(name),
     // a real held VM lists no profiles (its disk isn't there to read), the mock keeps them so the
     // disabled Launch and Delete can be looked at with ?held=
@@ -253,7 +254,9 @@ export function installMockApi(): void {
         const copy = { ...src, name: n, diskPath: `${disks}\\${n}.qcow2`, autostart: false, resumeLast: false }
         vms = [...vms, copy]
         // the copied disk holds the same hibernated session, like the real backend's marker
-        if (hibernated.has(name)) hibernated.add(n)
+        // with the source's time, the session is from then
+        const at = hibernated.get(name)
+        if (at !== undefined) hibernated.set(n, at)
         return copy
       }),
     cloneInfo: async (name) => {

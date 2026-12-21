@@ -378,7 +378,7 @@ export function registerIpc(ctx: IpcContext): Backend {
   ipcMain.handle('guestSetupCommand', () => guestSetup.command())
 
   ipcMain.handle('hasSaveState', (_e, name: string) => runner.hasSaveState(byName(name)))
-  ipcMain.handle('hibernated', (_e, name: string) => profiles.isHibernated(byName(name).name))
+  ipcMain.handle('hibernated', (_e, name: string) => profiles.hibernatedInfo(byName(name).name))
 
   ipcMain.handle('discardSaveState', async (_e, name: string) => {
     notBusy(name)
