@@ -65,6 +65,22 @@ function closeFrom(button: HTMLElement, close: () => void): void {
 }
 
 /**
+ * Where F6 goes: the action (Save anyway, Show in folder) of the newest toast that has one, since
+ * that's what someone reaching for a toast from the keyboard wants. An ok toast that came after it
+ * and closes itself in a few seconds must not take its place. Without any action, the newest
+ * toast's Close.
+ */
+export function f6Target(container: HTMLElement): HTMLElement | null {
+  // both regions keep push order, newest first is highest id first
+  const cards = Array.from(container.querySelectorAll<HTMLElement>('.toast')).sort((a, b) => Number(b.dataset.id) - Number(a.dataset.id))
+  for (const card of cards) {
+    const action = card.querySelector<HTMLElement>('.toast-action')
+    if (action) return action
+  }
+  return cards[0]?.querySelector<HTMLElement>('.toast-close') ?? null
+}
+
+/**
  * The text selection inside this toast as a comparable key, or null when nothing in it is
  * selected. A click inside the body never closes the toast (#275), but a drag that starts in the
  * body and lets go on the title or the padding still ends in a click on the card; that click
@@ -136,6 +152,7 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
   return (
     <div
       className={`toast ${t.kind}`}
+      data-id={t.id}
       onMouseDown={(e) => {
         atPress.current = selectionIn(e.currentTarget)
       }}
@@ -180,6 +197,7 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
         <button
           type="button"
           className="btn small toast-action"
+          aria-keyshortcuts="F6"
           onClick={(e) => {
             // a click anywhere else on the toast closes it
             e.stopPropagation()
@@ -203,8 +221,55 @@ function ToastItem({ t, dismiss }: { t: Toast; dismiss: (id: number) => void }) 
 export default function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (id: number) => void }) {
   const errors = items.filter((t) => t.kind === 'error')
   const others = items.filter((t) => t.kind !== 'error')
+  const box = useRef<HTMLDivElement>(null)
+  // where focus was when F6 took it into the toasts, to go back to (#267)
+  const returnTo = useRef<HTMLElement | null>(null)
+
+  /**
+   * F6 jumps to the newest toast's action or Close button, and from inside the toasts back to
+   * where focus was. Toasts are last in the tab order, after every field of the detail pane, so
+   * without this Save anyway was a long way off from the keyboard. Focus is never pulled into a
+   * toast by itself, someone may be typing.
+   */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.defaultPrevented) return
+      // a dialog keeps focus inside itself
+      if (document.querySelector('[role="dialog"]')) return
+      const el = box.current
+      if (!el) return
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      if (active && el.contains(active)) {
+        e.preventDefault()
+        const back = returnTo.current
+        returnTo.current = null
+        if (back?.isConnected) back.focus()
+        else active.blur()
+        return
+      }
+      const target = f6Target(el)
+      if (!target) return
+      e.preventDefault()
+      returnTo.current = active && active !== document.body ? active : null
+      target.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // the toast focus was in closed (Close, Save anyway, its timer) and there was no other toast to
+  // move to, so focus fell back to the page: put it back where F6 took it from
+  useEffect(() => {
+    const back = returnTo.current
+    if (!back) return
+    const active = document.activeElement
+    if (box.current?.contains(active)) return
+    returnTo.current = null
+    if ((active === null || active === document.body) && back.isConnected) back.focus()
+  }, [items])
+
   return (
-    <div className="toasts">
+    <div className="toasts" ref={box}>
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="false" aria-label="Notifications">
         {others.map((t) => (
           <ToastItem key={t.id} t={t} dismiss={dismiss} />
