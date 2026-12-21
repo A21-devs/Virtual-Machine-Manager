@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { VmConfig } from '@shared/config'
-import type { HibernatedInfo, Profile, ProfileWork } from '@shared/ipc'
+import { resumeHardware, type HibernatedInfo, type Profile, type ProfileWork, type ResumeHardware } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import { agentHibernate } from './agent'
 import { needDiskBack } from './disks'
@@ -34,6 +34,19 @@ function cleanLabel(label: string): string {
 }
 
 /** Profiles are internal qcow2 snapshots. Labels, notes and screenshots live next to them in profiles/<vm>/. */
+/**
+ * The hardware stored with a hibernated marker, or null when it's missing (a marker from before
+ * #260) or doesn't look right. Half a set would make wrong comparisons, so it's all or nothing.
+ */
+function readHardware(v: unknown): ResumeHardware | null {
+  if (typeof v !== 'object' || v === null) return null
+  const h = v as Record<string, unknown>
+  const num = (k: string) => typeof h[k] === 'number' && Number.isFinite(h[k])
+  const str = (k: string) => typeof h[k] === 'string'
+  if (!num('cpus') || !num('ramMB') || !str('diskBus') || !str('firmware') || !str('network') || !str('nic') || !str('video')) return null
+  return resumeHardware(h as unknown as ResumeHardware)
+}
+
 export class Profiles {
   /** VMs with a take/launch/remove in flight */
   private busy = new Map<string, ProfileWork>()
@@ -107,10 +120,13 @@ export class Profiles {
    * Remembers that the VM was put away with a toolbar Save state that hibernated the guest: QEMU
    * is off, but the guest's disk holds its whole session and the next boot resumes it. Nothing
    * else on the host shows that. Cleared by the next start (see clearHibernated).
+   *
+   * Keeps the hardware the guest hibernated with (#260). The Hardware tab is locked while the VM
+   * runs, so the saved config is what it ran with.
    */
-  markHibernated(vm: string): void {
-    mkdirSync(this.dir(vm), { recursive: true })
-    writeFileSync(this.hibernatedFile(vm), JSON.stringify({ at: Date.now() }), 'utf8')
+  markHibernated(cfg: VmConfig): void {
+    mkdirSync(this.dir(cfg.name), { recursive: true })
+    writeFileSync(this.hibernatedFile(cfg.name), JSON.stringify({ at: Date.now(), hardware: resumeHardware(cfg) }), 'utf8')
   }
 
   /** the VM booted (which resumes or throws away the hibernated session) or was removed */
@@ -133,13 +149,13 @@ export class Profiles {
     try {
       text = readFileSync(this.hibernatedFile(vm), 'utf8')
     } catch (e) {
-      return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : { at: null }
+      return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : { at: null, hardware: null }
     }
     try {
-      const at = (JSON.parse(text) as { at?: unknown }).at
-      return { at: typeof at === 'number' && Number.isFinite(at) ? at : null }
+      const { at, hardware } = JSON.parse(text) as { at?: unknown; hardware?: unknown }
+      return { at: typeof at === 'number' && Number.isFinite(at) ? at : null, hardware: readHardware(hardware) }
     } catch {
-      return { at: null }
+      return { at: null, hardware: null }
     }
   }
 
@@ -272,7 +288,7 @@ export class Profiles {
     }
     // the live disk is hibernated now, until the boot below. That boot may wait or not happen at
     // all during a quit, and the snapshot can still fail
-    this.markHibernated(cfg.name)
+    this.markHibernated(cfg)
 
     await this.runner.img().snapshotCreate(cfg.diskPath, tag)
     const meta = this.readMeta(cfg.name)

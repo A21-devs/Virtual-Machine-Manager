@@ -361,8 +361,16 @@ export function registerIpc(ctx: IpcContext): Backend {
       (end) => {
         release()
         // before the renderer hears of it, so it reads the new state when it asks.
-        // 'host' (turned off from outside first) leaves an image the guest throws away
-        if (end.how === 'guest' || end.how === 'late') profiles.markHibernated(name)
+        // 'host' (turned off from outside first) leaves an image the guest throws away.
+        // The marker is extra information: a config or marker file that can't be read or written
+        // must not keep the end event from going out, or the VM shows as saving for good
+        if (end.how === 'guest' || end.how === 'late') {
+          try {
+            profiles.markHibernated(byName(name))
+          } catch (e) {
+            console.warn(`${name} hibernated, but it couldn't be marked as hibernated: ${(e as Error).message}`)
+          }
+        }
         // still running: a crash from here on is news again, like after a profile save's timeout
         if (end.how === 'timeout') runner.markExpectedExit(name, false)
         send('vm:hibernate-end', end)
