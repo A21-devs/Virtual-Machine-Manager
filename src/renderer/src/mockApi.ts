@@ -77,6 +77,16 @@ export function installMockApi(): void {
   const mockLinkedRefusal = "A linked clone freezes the current disk as a shared base, and this VM's profiles would be stuck inside it. Delete them first, or make a full clone."
   // ?full makes the free space check refuse every save of a running VM, until Save anyway
   const driveFull = new URLSearchParams(location.search).has('full')
+  // what diskInfo reports as the file's size, which a full clone copies
+  const mockFullCloneBytes = (name: string) => Math.round((vms.find((v) => v.name === name)?.diskSizeGB ?? 64) * 1024 ** 3 * 0.31)
+  // like spaceError in main/space.ts, with its 512 MB headroom
+  const mockFullRefusal = (name: string, free: number) => {
+    const need = mockFullCloneBytes(name) + 512 * 1024 ** 2
+    if (free >= need) return null
+    const g = (n: number) => `${n / 1024 ** 3 < 10 ? (n / 1024 ** 3).toFixed(1) : Math.round(n / 1024 ** 3)} GB`
+    const tip = profiles[name]?.length ? 'Free up some space and try again.' : 'Free up some space, or make a linked clone, which takes almost none.'
+    return `A full clone needs about ${g(need)} free on C:, there's ${g(free)}. ${tip}`
+  }
   const noRoom = (name: string) => {
     const ram = (vms.find((v) => v.name === name)?.ramMB ?? 4096) / 1024
     return noRoomError(
@@ -227,6 +237,10 @@ export function installMockApi(): void {
         const n = newName.trim()
         if (vms.some((v) => v.name.toLowerCase() === n.toLowerCase())) throw new Error(`A VM called "${n}" already exists`)
         if (linked && profiles[name]?.length) throw new Error(mockLinkedRefusal)
+        if (!linked && driveFull) {
+          const refused = mockFullRefusal(name, 1.2 * 1024 ** 3)
+          if (refused) throw new Error(refused)
+        }
         if (linked && cloneFails) {
           // like cloneVm when qemu-img fails and the source's disk can't be renamed back
           const base = `${disks}\\${name}.base-mock.qcow2`
@@ -243,7 +257,12 @@ export function installMockApi(): void {
         if (hibernated.has(name)) hibernated.add(n)
         return copy
       }),
-    cloneInfo: async (name) => ({ linkedRefusal: profiles[name]?.length ? mockLinkedRefusal : null }),
+    cloneInfo: async (name) => {
+      const fullBytes = mockFullCloneBytes(name)
+      // ?full leaves 1.2 GB on C:, like the save check
+      const free = driveFull ? 1.2 * 1024 ** 3 : 40 * 1024 ** 3
+      return { linkedRefusal: profiles[name]?.length ? mockLinkedRefusal : null, fullBytes, free, drive: 'C:', fullRefusal: mockFullRefusal(name, free) }
+    },
     diskInfo: async (name) => {
       const v = vms.find((x) => x.name === name)
       const size = (v?.diskSizeGB ?? 64) * 1024 ** 3

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CloneDialog from '@renderer/components/CloneDialog'
+import type { CloneInfo } from '@shared/ipc'
 import { installVmm } from './vmm'
 
 const radio = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement
@@ -46,7 +47,7 @@ describe('CloneDialog for a VM with profiles (#272)', () => {
   })
 
   it("doesn't clone before it knows whether Linked is allowed", async () => {
-    let answer: (v: { linkedRefusal: string | null }) => void = () => undefined
+    let answer: (v: CloneInfo) => void = () => undefined
     installVmm({ cloneInfo: () => new Promise((r) => (answer = r)) })
     const onClone = vi.fn(async () => undefined)
     render(<CloneDialog source="Kali" taken={['Kali']} onClone={onClone} onClose={vi.fn()} />)
@@ -54,7 +55,7 @@ describe('CloneDialog for a VM with profiles (#272)', () => {
     expect(clone.disabled).toBe(true)
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
     expect(onClone).not.toHaveBeenCalled()
-    await act(async () => answer({ linkedRefusal: 'refused' }))
+    await act(async () => answer({ linkedRefusal: 'refused', fullBytes: 0, free: null, drive: '', fullRefusal: null }))
     expect(clone.disabled).toBe(false)
   })
 

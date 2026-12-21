@@ -106,12 +106,21 @@ export const OTHER_COPY_TIP = 'Another copy or save is still running there. Wait
  * what other running copies to that drive still have to write doesn't.
  */
 export function needRoom(doing: string, size: number, target: string, freeAt: FreeAt, tip?: string): void {
-  const free = freeAt(target)
-  if (free === null) return
-  const drive = driveOf(target)
-  const pending = pendingOn(drive, target)
-  const err = spaceError(doing, size, Math.max(0, free + sizeOrZero(target) - pending), drive, pending > 0 ? OTHER_COPY_TIP : tip)
+  const err = roomFor(doing, size, target, freeAt, tip).error
   if (err) throw new Error(err)
+}
+
+/**
+ * What needRoom checks, without throwing: the free bytes it counted on the drive (null when
+ * Windows won't say) and its refusal, or null when it fits. The clone dialog shows both up front.
+ */
+export function roomFor(doing: string, size: number, target: string, freeAt: FreeAt, tip?: string): { drive: string; free: number | null; error: string | null } {
+  const drive = driveOf(target)
+  const raw = freeAt(target)
+  if (raw === null) return { drive, free: null, error: null }
+  const pending = pendingOn(drive, target)
+  const free = Math.max(0, raw + sizeOrZero(target) - pending)
+  return { drive, free, error: spaceError(doing, size, free, drive, pending > 0 ? OTHER_COPY_TIP : tip) }
 }
 
 /**

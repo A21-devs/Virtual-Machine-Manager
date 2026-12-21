@@ -197,6 +197,14 @@ export interface DiskInfo {
 export interface CloneInfo {
   /** why a linked clone would be refused (profiles or a save state on the disk), or null */
   linkedRefusal: string | null
+  /** about what a full clone writes: the disk plus a linked clone's base, which the copy flattens */
+  fullBytes: number
+  /** free bytes on the drive of the disks folder, less what other copies there still write. null when Windows won't say */
+  free: number | null
+  /** that drive, "C:" */
+  drive: string
+  /** the free space refusal a full clone would get right now, or null */
+  fullRefusal: string | null
 }
 
 /** Everything the renderer can call. Implemented in main/ipc.ts, exposed in preload. */
