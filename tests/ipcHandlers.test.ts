@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig, type VmConfig } from '@shared/config'
+import { resumeHardware, type HibernateEnd } from '@shared/ipc'
+import type { BrowserWindow } from 'electron'
 import { registerIpc } from '../src/main/ipc'
 import { normalizeSettings } from '../src/main/settings'
 import { dataPaths, type DataPaths } from '../src/main/paths'
@@ -24,10 +26,26 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: (e: unknown, ...args: unknown[]) => unknown) => electron.handlers.set(channel, fn) }
 }))
 
+/**
+ * Save state on WHPX asks the guest agent to hibernate, then watchHibernate reports how it ended.
+ * Both are replaced: the agent always accepts, and the report callback is kept so a test can
+ * end the hibernate by hand (#287).
+ */
+const hibernate = vi.hoisted(() => ({ reports: [] as ((end: HibernateEnd) => void)[] }))
+vi.mock('../src/main/agent', () => ({ agentHibernate: async () => undefined }))
+vi.mock('../src/main/saveWatch', () => ({
+  watchHibernate: (_runner: unknown, _name: string, report: (end: HibernateEnd) => void) => {
+    hibernate.reports.push(report)
+    return new Promise<void>(() => undefined)
+  }
+}))
+
 const GB = 1024 ** 3
 let root: string
 let paths: DataPaths
 let dispose: () => void
+/** what the handlers sent to the window, as [channel, payload] */
+let sent: [string, unknown][]
 
 /** what ipcRenderer.invoke(channel, ...args) would get, errors as rejections */
 async function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
@@ -71,10 +89,12 @@ beforeEach(() => {
   paths = dataPaths(join(root, 'data'))
   electron.handlers.clear()
   heldCopies.clear()
+  hibernate.reports.length = 0
+  sent = []
   vi.spyOn(VmRunner.prototype, 'img').mockReturnValue(img as unknown as ReturnType<VmRunner['img']>)
   const backend = registerIpc({
     paths,
-    getWindow: () => null,
+    getWindow: () => ({ webContents: { send: (channel: string, payload?: unknown) => sent.push([channel, payload]) } }) as unknown as BrowserWindow,
     settingsDir: join(root, 'settings'),
     getSettings: () => normalizeSettings({}),
     setSettings: () => undefined,
@@ -191,5 +211,64 @@ describe('disk work', () => {
     expect(kaliDone).toBe(false)
     finish()
     await first
+  })
+})
+
+/** makes the runner say `name` is running on WHPX, without starting anything */
+function running(name: string): void {
+  vi.spyOn(VmRunner.prototype, 'accelOf').mockImplementation((n) => (n === name ? 'whpx' : null))
+  vi.spyOn(VmRunner.prototype, 'agentPortOf').mockReturnValue(5555)
+}
+
+describe('saveState handler, hibernate end (#287)', () => {
+  it('marks the VM hibernated with its hardware and sends the end on a guest power off', async () => {
+    const cfg = addVm('Kali')
+    running('Kali')
+    const expected = vi.spyOn(VmRunner.prototype, 'markExpectedExit')
+    await expect(invoke('saveState', 'Kali', true)).resolves.toEqual({ method: 'hibernate' })
+    expect(expected).toHaveBeenCalledWith('Kali')
+    expect(hibernate.reports).toHaveLength(1)
+    expect(markers().hibernatedInfo('Kali')).toBeNull()
+    hibernate.reports[0]({ name: 'Kali', how: 'guest' })
+    const info = markers().hibernatedInfo('Kali')
+    expect(info).not.toBeNull()
+    expect(info?.hardware).toEqual(resumeHardware(cfg))
+    expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'guest' }])
+  })
+
+  it('marks it on a late power off too, and not when it was turned off from outside', async () => {
+    addVm('Kali')
+    addVm('Parrot')
+    running('Kali')
+    await invoke('saveState', 'Kali', true)
+    hibernate.reports[0]({ name: 'Kali', how: 'host' })
+    expect(markers().hibernatedInfo('Kali')).toBeNull()
+    expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'host' }])
+    running('Parrot')
+    await invoke('saveState', 'Parrot', true)
+    hibernate.reports[1]({ name: 'Parrot', how: 'late' })
+    expect(markers().hibernatedInfo('Parrot')).not.toBeNull()
+  })
+
+  it('still sends the end, and only logs, when the config is gone before the guest is done', async () => {
+    const cfg = addVm('Kali')
+    running('Kali')
+    await invoke('saveState', 'Kali', true)
+    rmSync(join(paths.vms, `${cfg.name}.json`))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(() => hibernate.reports[0]({ name: 'Kali', how: 'guest' })).not.toThrow()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^Kali hibernated, but it couldn't be marked as hibernated/))
+    expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'guest' }])
+  })
+
+  it('makes a crash news again after a timeout, and leaves the VM unmarked', async () => {
+    addVm('Kali')
+    running('Kali')
+    const expected = vi.spyOn(VmRunner.prototype, 'markExpectedExit')
+    await invoke('saveState', 'Kali', true)
+    hibernate.reports[0]({ name: 'Kali', how: 'timeout' })
+    expect(expected).toHaveBeenLastCalledWith('Kali', false)
+    expect(markers().hibernatedInfo('Kali')).toBeNull()
+    expect(sent).toContainEqual(['vm:hibernate-end', { name: 'Kali', how: 'timeout' }])
   })
 })
