@@ -2,13 +2,17 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from '@renderer/App'
+import { when } from '@renderer/util'
 import { installVmm } from './vmm'
 import { renderApp } from './app'
 
 // in the mock, Windows 11 starts out put away hibernated and Kali doesn't
 
-async function openVm(name: string, hibernated: boolean) {
-  const vmm = installVmm({ hibernated: async (n) => hibernated && n === name })
+// 3 Dec 2026, 14:05 local time, shown the way the profile dates are
+const AT = new Date(2026, 11, 3, 14, 5).getTime()
+
+async function openVm(name: string, hibernated: boolean, at: number | null = AT) {
+  const vmm = installVmm({ hibernated: async (n) => (hibernated && n === name ? { at } : null) })
   const save = vi.spyOn(vmm, 'save')
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   const user = userEvent.setup()
@@ -21,6 +25,16 @@ async function openVm(name: string, hibernated: boolean) {
 describe('a VM put away hibernated', () => {
   it('says so on the Summary tab', async () => {
     await openVm('Windows 11', true)
+    expect(await screen.findByText(/^The guest hibernated on .*\. Power on resumes what was open$/)).toBeTruthy()
+  })
+
+  it('says when the guest hibernated (#271)', async () => {
+    await openVm('Windows 11', true)
+    expect(await screen.findByText(`The guest hibernated on ${when(AT)}. Power on resumes what was open`)).toBeTruthy()
+  })
+
+  it('leaves the time out when the marker has none', async () => {
+    await openVm('Windows 11', true, null)
     expect(await screen.findByText('The guest hibernated. Power on resumes what was open')).toBeTruthy()
   })
 
@@ -32,7 +46,7 @@ describe('a VM put away hibernated', () => {
 
   it('warns on the Hardware tab before memory is changed, and asks before saving', async () => {
     const { user, save, confirm } = await openVm('Windows 11', true)
-    await screen.findByText('The guest hibernated. Power on resumes what was open')
+    await screen.findByText(/^The guest hibernated on .*\. Power on resumes what was open$/)
     await user.click(screen.getByRole('tab', { name: 'Hardware' }))
     const [, ram] = screen.getAllByRole('slider')
     // the live region is there, empty, before anything is changed, so the warning gets announced
@@ -52,7 +66,7 @@ describe('a VM put away hibernated', () => {
 
   it('saves without asking when only safe things change', async () => {
     const { user, save, confirm } = await openVm('Windows 11', true)
-    await screen.findByText('The guest hibernated. Power on resumes what was open')
+    await screen.findByText(/^The guest hibernated on .*\. Power on resumes what was open$/)
     await user.click(screen.getByRole('tab', { name: 'Hardware' }))
     const name = screen.getByDisplayValue('Windows 11')
     await user.clear(name)
@@ -78,7 +92,7 @@ describe('a VM put away hibernated', () => {
 describe('cloning a VM put away hibernated', () => {
   it('has the note in the dialog as soon as it opens', async () => {
     const { user } = await openVm('Windows 11', true)
-    await screen.findByText('The guest hibernated. Power on resumes what was open')
+    await screen.findByText(/^The guest hibernated on .*\. Power on resumes what was open$/)
     await user.click(screen.getByRole('button', { name: /^Clone/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Clone Windows 11' })
     // read before the dialog opens, so it doesn't pop in under the pointer
@@ -90,13 +104,13 @@ describe('cloning a VM put away hibernated', () => {
     const { user } = await renderApp()
     const library = within(screen.getByRole('listbox', { name: 'Virtual machines' }))
     await user.click(library.getByRole('option', { name: /^Windows 11/ }))
-    await screen.findByText('The guest hibernated. Power on resumes what was open')
+    await screen.findByText(/^The guest hibernated on .*\. Power on resumes what was open$/)
     await user.click(screen.getByRole('button', { name: /^Clone/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Clone Windows 11' })
     await user.click(within(dialog).getByRole('button', { name: 'Clone' }))
     await screen.findByText('Cloned to Windows 11 copy', undefined, { timeout: 3000 })
     expect(await library.findByRole('option', { name: /^Windows 11 copy/ })).toBeTruthy()
-    expect(await screen.findByText('The guest hibernated. Power on resumes what was open')).toBeTruthy()
+    expect(await screen.findByText(/^The guest hibernated on .*\. Power on resumes what was open$/)).toBeTruthy()
   })
 
   it('has no note for a VM that is just off', async () => {
