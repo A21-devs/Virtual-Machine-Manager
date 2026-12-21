@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig, type VmConfig } from '@shared/config'
 import { registerIpc } from '../src/main/ipc'
@@ -36,12 +36,22 @@ async function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise
   return (await fn({}, ...args)) as T
 }
 
-/** a fake qemu-img: info answers for any disk, convert waits for `copyDone` when it's set */
-let copyDone: Promise<void> | null = null
+/** copies that stay open until released, by the new VM's name, see holdCopy */
+const heldCopies = new Map<string, Promise<void>>()
+
+/** keeps the full clone into `newName` copying until the returned function is called */
+function holdCopy(newName: string): () => void {
+  let release: () => void = () => undefined
+  heldCopies.set(newName, new Promise((r) => (release = r)))
+  return () => release()
+}
+
+/** a fake qemu-img: info answers for any disk, convert writes the copy unless it's held */
 const img = {
   info: async () => ({ snapshots: [], virtualBytes: 64 * GB, actualBytes: 1024, backingFile: null }),
   convert: async (_src: string, dst: string) => {
-    if (copyDone) await copyDone
+    // the clone writes <name>.qcow2.vmm-clone first
+    await heldCopies.get(basename(dst).replace(/\.qcow2.*$/i, ''))
     writeFileSync(dst, 'copy')
   }
 }
@@ -60,7 +70,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'vmm-ipc-'))
   paths = dataPaths(join(root, 'data'))
   electron.handlers.clear()
-  copyDone = null
+  heldCopies.clear()
   vi.spyOn(VmRunner.prototype, 'img').mockReturnValue(img as unknown as ReturnType<VmRunner['img']>)
   const backend = registerIpc({
     paths,
@@ -75,6 +85,8 @@ beforeEach(() => {
 
 afterEach(() => {
   dispose()
+  // the node tests have no setup file that does this
+  vi.restoreAllMocks()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -156,8 +168,7 @@ describe('save handler', () => {
 describe('disk work', () => {
   it('refuses a second job on the same VM until the first is done', async () => {
     addVm('Kali')
-    let finish: () => void = () => undefined
-    copyDone = new Promise((r) => (finish = r))
+    const finish = holdCopy('Kali copy')
     // withDiskWork marks the VM before its first await, so it's cloning from here on
     const first = invoke('clone', 'Kali', 'Kali copy', false)
     await expect(invoke('compactDisk', 'Kali')).rejects.toThrow('Kali is being cloned. Wait for it to finish.')
@@ -172,11 +183,12 @@ describe('disk work', () => {
   it("doesn't hold up another VM", async () => {
     addVm('Kali')
     addVm('Parrot')
-    let finish: () => void = () => undefined
-    copyDone = new Promise((r) => (finish = r))
-    const first = invoke('clone', 'Kali', 'Kali copy', false)
-    copyDone = null
+    const finish = holdCopy('Kali copy')
+    let kaliDone = false
+    const first = invoke('clone', 'Kali', 'Kali copy', false).then(() => (kaliDone = true))
     await expect(invoke('clone', 'Parrot', 'Parrot copy', false)).resolves.toMatchObject({ name: 'Parrot copy' })
+    // Kali's copy really was still open while Parrot's went through
+    expect(kaliDone).toBe(false)
     finish()
     await first
   })
