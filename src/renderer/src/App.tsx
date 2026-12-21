@@ -233,8 +233,8 @@ export default function App() {
     // Only for that note, so a failed read just leaves it out. Kept with the VM's name in
     // case the selection changes while it's read
     const source = current.name
-    const is = await window.vmm.hibernated(source).catch(() => false)
-    setCloneHibernated(is ? source : null)
+    const info = await window.vmm.hibernated(source).catch(() => null)
+    setCloneHibernated(info ? source : null)
     setCloning(true)
   }
 

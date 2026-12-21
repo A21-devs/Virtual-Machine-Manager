@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { VmConfig } from '@shared/config'
-import type { Profile, ProfileWork } from '@shared/ipc'
+import type { HibernatedInfo, Profile, ProfileWork } from '@shared/ipc'
 import type { DataPaths } from './paths'
 import { agentHibernate } from './agent'
 import { needDiskBack } from './disks'
@@ -121,6 +121,25 @@ export class Profiles {
   /** true while the VM is off with a hibernated session on its disk, see markHibernated */
   isHibernated(vm: string): boolean {
     return existsSync(this.hibernatedFile(vm))
+  }
+
+  /**
+   * The marker with when the guest hibernated, or null when there is none. A marker that can't be
+   * read (cut off while it was written) still means the session is there, just not since when.
+   */
+  hibernatedInfo(vm: string): HibernatedInfo | null {
+    let text: string
+    try {
+      text = readFileSync(this.hibernatedFile(vm), 'utf8')
+    } catch {
+      return null
+    }
+    try {
+      const at = (JSON.parse(text) as { at?: unknown }).at
+      return { at: typeof at === 'number' && Number.isFinite(at) ? at : null }
+    } catch {
+      return { at: null }
+    }
   }
 
   /**

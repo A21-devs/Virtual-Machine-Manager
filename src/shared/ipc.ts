@@ -199,6 +199,12 @@ export interface DiskInfo {
   snapshotCount: number
 }
 
+/** A VM put away with its guest hibernated, see VmmApi.hibernated */
+export interface HibernatedInfo {
+  /** when the guest hibernated (ms). A clone keeps its source's time. null if the marker can't be read */
+  at: number | null
+}
+
 /** What the clone dialog needs to know before Clone is clicked. The clone itself checks again. */
 export interface CloneInfo {
   /** why a linked clone would be refused (profiles or a save state on the disk), or null */
@@ -241,10 +247,10 @@ export interface VmmApi {
   saveState(name: string, anyway?: boolean): Promise<SaveStateResult>
   hasSaveState(name: string): Promise<boolean>
   /**
-   * true while the VM is off after a Save state that hibernated the guest (WHPX): its session is on
-   * its own disk and the next Power on resumes it. Cleared once it runs again
+   * Set while the VM is off after a Save state that hibernated the guest (WHPX): its session is on
+   * its own disk and the next Power on resumes it. null once it runs again, or when it never did
    */
-  hibernated(name: string): Promise<boolean>
+  hibernated(name: string): Promise<HibernatedInfo | null>
   discardSaveState(name: string): Promise<void>
   /** named save points, newest first */
   profiles(name: string): Promise<Profile[]>
