@@ -277,3 +277,78 @@ describe('toastText', () => {
     expect(toastText({ title: 'Could not save Kali' })).toBe('Could not save Kali')
   })
 })
+
+describe('F6 to the toasts (#267)', () => {
+  let push: PushToast = () => undefined
+  function Page() {
+    const t = useToasts()
+    push = t.push
+    return (
+      <>
+        <input aria-label="Profile name" />
+        <Toasts items={t.items} dismiss={t.dismiss} />
+      </>
+    )
+  }
+
+  it("goes to the newest toast's action, and back to the field with F6 again", async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    act(() => {
+      push('error', 'Could not start Kali')
+      push('error', 'Could not save Kali', 'No room', { action: { label: 'Save anyway', run: () => undefined, closes: true } })
+    })
+    const field = screen.getByRole('textbox', { name: 'Profile name' })
+    await user.click(field)
+    await user.keyboard('{F6}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save anyway' }))
+    await user.keyboard('{F6}')
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('goes to Close when the newest toast has no action, also across the two regions', async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    act(() => {
+      push('error', 'Could not start Kali')
+      // newer, but in the status region, which comes first in the DOM
+      push('info', 'Copying kali.iso', undefined, { sticky: true })
+    })
+    await user.click(screen.getByRole('textbox', { name: 'Profile name' }))
+    await user.keyboard('{F6}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: Copying kali.iso' }))
+  })
+
+  it('goes back to the field when the toast it went to closes', async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    act(() => push('error', 'Could not save Kali', 'No room', { action: { label: 'Save anyway', run: () => undefined, closes: true } }))
+    const field = screen.getByRole('textbox', { name: 'Profile name' })
+    await user.click(field)
+    await user.keyboard('{F6}{Enter}')
+    expect(screen.queryByText('Could not save Kali')).toBeNull()
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('does nothing without toasts or with a dialog open', async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    const field = screen.getByRole('textbox', { name: 'Profile name' })
+    await user.click(field)
+    await user.keyboard('{F6}')
+    expect(document.activeElement).toBe(field)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.append(dialog)
+    act(() => push('error', 'Could not start Kali'))
+    await user.keyboard('{F6}')
+    expect(document.activeElement).toBe(field)
+    dialog.remove()
+  })
+
+  it('tells assistive tech about the key on an action', () => {
+    render(<Page />)
+    act(() => push('info', 'Exported Kali', undefined, { action: { label: 'Show in folder', run: () => undefined } }))
+    expect(screen.getByRole('button', { name: 'Show in folder' }).getAttribute('aria-keyshortcuts')).toBe('F6')
+  })
+})
