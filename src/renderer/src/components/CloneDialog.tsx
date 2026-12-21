@@ -28,6 +28,8 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
   const [linked, setLinked] = useState(true)
   // why a linked clone would be refused (profiles or a save state), null when it can be made
   const [linkedRefusal, setLinkedRefusal] = useState<string | null>(null)
+  // Clone waits for that answer, or an Enter right after opening would send a refused linked clone
+  const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   // shown in the dialog, a toast would end up under the modal backdrop
   const [failed, setFailed] = useState<string | null>(null)
@@ -46,6 +48,7 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
       })
       // can't tell: offer both, the clone itself still checks
       .catch(() => undefined)
+      .finally(() => live && setChecked(true))
     return () => {
       live = false
     }
@@ -54,7 +57,7 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
   const error = validateVmName(name) ?? (taken.some((t) => t.toLowerCase() === name.trim().toLowerCase()) ? 'A VM with this name already exists' : null)
 
   async function go() {
-    if (error || busy) return
+    if (error || busy || !checked) return
     setBusy(true)
     setFailed(null)
     setFailedFile(null)
@@ -83,7 +86,7 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
           <button className="btn" disabled={busy} onClick={close}>
             Cancel
           </button>
-          <button className="btn primary" disabled={Boolean(error) || busy} onClick={go}>
+          <button className="btn primary" disabled={Boolean(error) || busy || !checked} onClick={go}>
             {busy ? 'Cloning…' : 'Clone'}
           </button>
         </>

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CloneDialog from '@renderer/components/CloneDialog'
 import { installVmm } from './vmm'
@@ -45,10 +45,24 @@ describe('CloneDialog for a VM with profiles (#272)', () => {
     expect(radio(/^Linked clone/).disabled).toBe(false)
   })
 
+  it("doesn't clone before it knows whether Linked is allowed", async () => {
+    let answer: (v: { linkedRefusal: string | null }) => void = () => undefined
+    installVmm({ cloneInfo: () => new Promise((r) => (answer = r)) })
+    const onClone = vi.fn(async () => undefined)
+    render(<CloneDialog source="Kali" taken={['Kali']} onClone={onClone} onClose={vi.fn()} />)
+    const clone = screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement
+    expect(clone.disabled).toBe(true)
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    expect(onClone).not.toHaveBeenCalled()
+    await act(async () => answer({ linkedRefusal: 'refused' }))
+    expect(clone.disabled).toBe(false)
+  })
+
   it('offers both when cloneInfo fails, the clone still checks', async () => {
     installVmm({ cloneInfo: () => Promise.reject(new Error('qemu-img: could not open')) })
     render(<CloneDialog source="Kali" taken={['Kali']} onClone={vi.fn()} onClose={vi.fn()} />)
-    await new Promise((r) => setTimeout(r, 0))
+    // Clone is enabled again once the failed check has settled
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement).disabled).toBe(false))
     expect(radio(/^Linked clone/).checked).toBe(true)
     expect(radio(/^Linked clone/).disabled).toBe(false)
   })
