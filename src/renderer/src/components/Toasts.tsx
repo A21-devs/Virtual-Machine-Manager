@@ -65,14 +65,19 @@ function closeFrom(button: HTMLElement, close: () => void): void {
 }
 
 /**
- * Where F6 goes in the newest toast: its action (Save anyway, Show in folder) when it has one,
- * since that's what someone reaching for a toast from the keyboard wants, otherwise its Close.
+ * Where F6 goes: the action (Save anyway, Show in folder) of the newest toast that has one, since
+ * that's what someone reaching for a toast from the keyboard wants. An ok toast that came after it
+ * and closes itself in a few seconds must not take its place. Without any action, the newest
+ * toast's Close.
  */
 export function f6Target(container: HTMLElement): HTMLElement | null {
-  const cards = Array.from(container.querySelectorAll<HTMLElement>('.toast'))
-  // both regions keep push order, the newest is the one with the highest id
-  const newest = cards.sort((a, b) => Number(a.dataset.id) - Number(b.dataset.id)).at(-1)
-  return newest?.querySelector<HTMLElement>('.toast-action') ?? newest?.querySelector<HTMLElement>('.toast-close') ?? null
+  // both regions keep push order, newest first is highest id first
+  const cards = Array.from(container.querySelectorAll<HTMLElement>('.toast')).sort((a, b) => Number(b.dataset.id) - Number(a.dataset.id))
+  for (const card of cards) {
+    const action = card.querySelector<HTMLElement>('.toast-action')
+    if (action) return action
+  }
+  return cards[0]?.querySelector<HTMLElement>('.toast-close') ?? null
 }
 
 /**

@@ -319,6 +319,18 @@ describe('F6 to the toasts (#267)', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close: Copying kali.iso' }))
   })
 
+  it('prefers an older action over a newer toast without one', async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    act(() => {
+      push('error', 'Could not save Kali', 'No room', { action: { label: 'Save anyway', run: () => undefined, closes: true } })
+      push('ok', 'Saved profile Clean install')
+    })
+    await user.click(screen.getByRole('textbox', { name: 'Profile name' }))
+    await user.keyboard('{F6}')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save anyway' }))
+  })
+
   it('goes back to the field when the toast it went to closes', async () => {
     const user = userEvent.setup()
     render(<Page />)
