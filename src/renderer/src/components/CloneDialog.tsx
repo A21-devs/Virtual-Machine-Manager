@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import { validateVmName } from '@shared/config'
 import { splitFileError } from '@shared/ipc'
@@ -26,12 +26,31 @@ export function suggestCloneName(source: string, taken: string[]): string {
 export default function CloneDialog({ source, taken, hibernated = false, onClone, onClose }: Props) {
   const [name, setName] = useState(() => suggestCloneName(source, taken))
   const [linked, setLinked] = useState(true)
+  // why a linked clone would be refused (profiles or a save state), null when it can be made
+  const [linkedRefusal, setLinkedRefusal] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // shown in the dialog, a toast would end up under the modal backdrop
   const [failed, setFailed] = useState<string | null>(null)
   // a disk the failed clone couldn't move back, offered as Show in folder
   const [failedFile, setFailedFile] = useState<string | null>(null)
   const [folderError, setFolderError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    window.vmm
+      .cloneInfo(source)
+      .then((info) => {
+        if (!live) return
+        setLinkedRefusal(info.linkedRefusal)
+        // don't open on a choice the clone will refuse (#272)
+        if (info.linkedRefusal) setLinked(false)
+      })
+      // can't tell: offer both, the clone itself still checks
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [source])
+
   const error = validateVmName(name) ?? (taken.some((t) => t.toLowerCase() === name.trim().toLowerCase()) ? 'A VM with this name already exists' : null)
 
   async function go() {
@@ -77,11 +96,23 @@ export default function CloneDialog({ source, taken, hibernated = false, onClone
       </label>
       <fieldset className="field" disabled={busy}>
         <legend>Type</legend>
-        <label className="radio">
-          <input type="radio" name="clone-kind" checked={linked} onChange={() => setLinked(true)} />
+        <label className={`radio${linkedRefusal ? ' disabled' : ''}`}>
+          <input
+            type="radio"
+            name="clone-kind"
+            checked={linked}
+            disabled={linkedRefusal !== null}
+            aria-describedby={linkedRefusal ? 'clone-linked-refusal' : undefined}
+            onChange={() => setLinked(true)}
+          />
           <span>
             Linked clone
             <span className="prop-hint"> · seconds, almost no space. Both VMs share the current disk as a read-only base.</span>
+            {linkedRefusal && (
+              <span id="clone-linked-refusal" className="prop-hint clone-refusal">
+                {linkedRefusal}
+              </span>
+            )}
           </span>
         </label>
         <label className="radio">
