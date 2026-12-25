@@ -449,3 +449,61 @@ export function trayMenu(o: {
     ...(o.waitingForWork ? [] : [{ label: 'Quit', click: o.quit }])
   ]
 }
+
+/** What a click on a VM's tray menu item needs from the app around it. */
+export interface TrayHost {
+  runner: Pick<QuitRunner, 'state' | 'shutdown' | 'resume'>
+  vmWork(): Record<string, VmWork>
+  /** the guest is hibernating for a Save state */
+  isHibernating(name: string): boolean
+  /** brings the window up, creating it again if it was closed */
+  show(): void
+  balloon(b: { title: string; content: string }): void
+  /** has the window save the VM like its toolbar does. False if there is no window */
+  saveInWindow(name: string): boolean
+}
+
+/**
+ * The clicks behind the VM items in the tray menu. The menu may be stale by the time it's clicked,
+ * so the checks behind "enabled" are made again.
+ */
+export function trayActions(host: TrayHost): {
+  shutDown: (name: string) => Promise<void>
+  resume: (name: string) => Promise<void>
+  saveState: (name: string) => void
+} {
+  const ready = (name: string, status: string): boolean => !host.vmWork()[name] && host.runner.state(name).status === status
+  /** from the tray the window is most likely hidden, so a failed action is said in a balloon */
+  const failed = (title: string, e: unknown): void => host.balloon({ title, content: e instanceof Error ? e.message : String(e) })
+  return {
+    // only a running VM gets the power button: a paused guest would hold on to it and shut down
+    // later, as soon as it's resumed
+    async shutDown(name) {
+      if (!ready(name, 'running')) return
+      try {
+        // inside the try: shutdown() throws before returning a promise when QMP isn't connected
+        await host.runner.shutdown(name)
+      } catch (e) {
+        failed(`Couldn't shut down ${name}`, e)
+      }
+    },
+    // only a VM that is still paused gets 'cont'
+    async resume(name) {
+      if (!ready(name, 'paused')) return
+      try {
+        await host.runner.resume(name)
+      } catch (e) {
+        failed(`Couldn't resume ${name}`, e)
+      }
+    },
+    // Save state runs in the window like the toolbar's, so the guest setup dialog, Save anyway and
+    // the saving state behave the same. The window stays hidden unless the save needs an answer
+    saveState(name) {
+      if (!ready(name, 'running') || host.isHibernating(name)) return
+      if (host.saveInWindow(name)) return
+      // closed rather than hidden: nothing is listening, so open it and let the toolbar do it
+      host.show()
+      host.balloon({ title: `${name} wasn't saved`, content: 'The window had to be opened first. Use Save state in the toolbar.' })
+    }
+  }
+}

@@ -5,7 +5,7 @@ import type { AppSettings, CloseBehavior } from '@shared/ipc'
 import { agentCall } from './agent'
 import { registerIpc, type Backend } from './ipc'
 import { dataPaths, type DataPaths } from './paths'
-import { QuitFlow, trayMenu } from './quitFlow'
+import { QuitFlow, trayActions, trayMenu } from './quitFlow'
 import { defaultSettings, loadSettings, saveSettings } from './settings'
 
 let mainWindow: BrowserWindow | null = null
@@ -100,72 +100,44 @@ function ensureTray(): void {
   updateTrayMenu()
 }
 
+function balloon(b: { title: string; content: string }): void {
+  tray?.displayBalloon({ ...b, noSound: true })
+}
+
 function updateTrayMenu(): void {
   if (!tray || !backend || !quitFlow) return
-  const runner = backend.runner
+  const be = backend
+  const runner = be.runner
   const names = runner.runningNames()
+  const actions = trayActions({
+    runner,
+    vmWork: () => be.vmWork(),
+    isHibernating: (n) => be.isHibernating(n),
+    show: showWindow,
+    balloon,
+    saveInWindow: (n) => {
+      if (!mainWindow) return false
+      mainWindow.webContents.send('tray:save-state', n)
+      return true
+    }
+  })
   const items = trayMenu({
     names,
     status: (n) => runner.state(n).status,
-    work: backend.vmWork(),
+    work: be.vmWork(),
     shuttingDown: quitFlow.shuttingDown,
     waitingForWork: quitFlow.waitingForWork,
     open: showWindow,
-    shutDown: (n) => void shutDownFromTray(n),
-    resume: (n) => void resumeFromTray(n),
-    saving: (n) => backend?.isHibernating(n) ?? false,
-    saveState: saveStateFromTray,
+    shutDown: (n) => void actions.shutDown(n),
+    resume: (n) => void actions.resume(n),
+    saving: (n) => be.isHibernating(n),
+    saveState: actions.saveState,
     forceOff: (n) => runner.kill(n),
     endWait: (q) => quitFlow?.endWait(q),
     quit: () => void quitFlow?.requestQuit()
   })
   tray.setContextMenu(Menu.buildFromTemplate(items))
   tray.setToolTip(names.length ? `Virtual Machine Manager, ${names.length} running` : 'Virtual Machine Manager')
-}
-
-/** from the tray the window is most likely hidden, so a failed action is said in a balloon */
-function trayFailed(title: string, e: unknown): void {
-  tray?.displayBalloon({ title, content: e instanceof Error ? e.message : String(e), noSound: true })
-}
-
-/**
- * the menu may be stale by the time it's clicked, so the checks behind "enabled" are made
- * again. Only a running VM gets the power button: a paused guest would hold on to it and shut
- * down later, as soon as it's resumed
- */
-async function shutDownFromTray(name: string): Promise<void> {
-  if (!backend || backend.vmWork()[name] || backend.runner.state(name).status !== 'running') return
-  try {
-    // inside the try: shutdown() throws before returning a promise when QMP isn't connected
-    await backend.runner.shutdown(name)
-  } catch (e) {
-    trayFailed(`Couldn't shut down ${name}`, e)
-  }
-}
-
-/** same checks as Shut down, and only a VM that is still paused gets 'cont' */
-async function resumeFromTray(name: string): Promise<void> {
-  if (!backend || backend.vmWork()[name] || backend.runner.state(name).status !== 'paused') return
-  try {
-    await backend.runner.resume(name)
-  } catch (e) {
-    trayFailed(`Couldn't resume ${name}`, e)
-  }
-}
-
-/**
- * Save state runs in the window like the toolbar's, so the guest setup dialog, Save anyway and
- * the saving state behave the same. The window stays hidden unless the save needs an answer.
- */
-function saveStateFromTray(name: string): void {
-  if (!backend || backend.vmWork()[name] || backend.isHibernating(name) || backend.runner.state(name).status !== 'running') return
-  if (!mainWindow) {
-    // closed rather than hidden: nothing is listening, so open it and let the toolbar do it
-    showWindow()
-    tray?.displayBalloon({ title: `${name} wasn't saved`, content: 'The window had to be opened first. Use Save state in the toolbar.', noSound: true })
-    return
-  }
-  mainWindow.webContents.send('tray:save-state', name)
 }
 
 // the first time the window goes to the tray in a run, say where it went. On Windows 11 a new
@@ -249,7 +221,7 @@ app.whenReady().then(() => {
     show: showWindow,
     hide: () => mainWindow?.hide(),
     toTray: hideToTray,
-    balloon: (b) => tray?.displayBalloon({ ...b, noSound: true }),
+    balloon,
     updateTray: updateTrayMenu,
     quit: () => {
       quitting = true

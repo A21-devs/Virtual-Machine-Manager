@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CloseBehavior, VmWork } from '@shared/ipc'
-import { QuitFlow, trayMenu, type Question, type QuitHost } from '../src/main/quitFlow'
+import { QuitFlow, trayActions, trayMenu, type Question, type QuitHost } from '../src/main/quitFlow'
 
 const KEEP = 'Keep them running in the tray'
 const SHUT = 'Shut down VMs and quit'
@@ -582,5 +582,102 @@ describe('trayMenu', () => {
   it('says it is shutting down and still offers Quit', () => {
     const items = trayMenu({ ...base, names: ['win11'], shuttingDown: true })
     expect(labels(items)).toEqual(['Shutting down, quits when the VMs are off', 'Open Virtual Machine Manager', 'win11 (running)', 'Quit'])
+  })
+})
+
+describe('trayActions', () => {
+  function tray(o: { status: string; work?: Record<string, VmWork>; hibernating?: boolean; window?: boolean }) {
+    const runner = new FakeRunner()
+    runner.running.add('win11')
+    runner.statuses['win11'] = o.status
+    const log: string[] = []
+    const actions = trayActions({
+      runner,
+      vmWork: () => o.work ?? {},
+      isHibernating: () => o.hibernating ?? false,
+      show: () => log.push('show'),
+      balloon: (b) => log.push(`balloon:${b.title}: ${b.content}`),
+      saveInWindow: (n) => {
+        if (o.window === false) return false
+        log.push(`save:${n}`)
+        return true
+      }
+    })
+    return { runner, log, actions }
+  }
+
+  it('shuts down a running VM and resumes a paused one', async () => {
+    const a = tray({ status: 'running' })
+    await a.actions.shutDown('win11')
+    expect(a.runner.calls).toEqual(['shutdown:win11'])
+    const b = tray({ status: 'paused' })
+    await b.actions.resume('win11')
+    expect(b.runner.calls).toEqual(['resume:win11'])
+    expect([...a.log, ...b.log]).toEqual([])
+  })
+
+  it('does nothing for a VM that has started work since the menu was built', async () => {
+    for (const status of ['running', 'paused']) {
+      const t = tray({ status, work: { win11: 'saving' } })
+      await t.actions.shutDown('win11')
+      await t.actions.resume('win11')
+      t.actions.saveState('win11')
+      expect(t.runner.calls).toEqual([])
+      expect(t.log).toEqual([])
+    }
+  })
+
+  it('does not resume a VM that is no longer paused', async () => {
+    const t = tray({ status: 'running' })
+    await t.actions.resume('win11')
+    expect(t.runner.calls).toEqual([])
+  })
+
+  it('does not shut down or save a paused VM', async () => {
+    const t = tray({ status: 'paused' })
+    await t.actions.shutDown('win11')
+    t.actions.saveState('win11')
+    expect(t.runner.calls).toEqual([])
+    expect(t.log).toEqual([])
+  })
+
+  it('leaves Save state to the window', () => {
+    const t = tray({ status: 'running' })
+    t.actions.saveState('win11')
+    expect(t.log).toEqual(['save:win11'])
+  })
+
+  it('does not save a VM that is already hibernating', () => {
+    for (const window of [true, false]) {
+      const t = tray({ status: 'running', hibernating: true, window })
+      t.actions.saveState('win11')
+      expect(t.log).toEqual([])
+    }
+  })
+
+  it('opens the window and says so when there is none to save in', () => {
+    const t = tray({ status: 'running', window: false })
+    t.actions.saveState('win11')
+    expect(t.log).toEqual(['show', "balloon:win11 wasn't saved: The window had to be opened first. Use Save state in the toolbar."])
+  })
+
+  it('says why a Shut down failed, also when it throws right away', async () => {
+    const t = tray({ status: 'running' })
+    t.runner.unreachable.add('win11')
+    await t.actions.shutDown('win11')
+    t.runner.shutdown = () => {
+      throw new Error('no connection')
+    }
+    await t.actions.shutDown('win11')
+    expect(t.log).toEqual(["balloon:Couldn't shut down win11: QMP is not connected", "balloon:Couldn't shut down win11: no connection"])
+  })
+
+  it('says why a Resume failed', async () => {
+    const t = tray({ status: 'paused' })
+    t.runner.resume = async () => {
+      throw new Error('QMP is not connected')
+    }
+    await t.actions.resume('win11')
+    expect(t.log).toEqual(["balloon:Couldn't resume win11: QMP is not connected"])
   })
 })
